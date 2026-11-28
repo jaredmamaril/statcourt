@@ -7,8 +7,15 @@ pages, 8 seconds apart (it blocks clients that go faster than ~20 requests a min
 
     $env:PYTHONIOENCODING="utf-8"
     python -u scripts/check-career-stats.py
+    python -u scripts/check-career-stats.py --dry-run-file backups/profile-dry-run-<stamp>.json
+
+With --dry-run-file, the players columns and career profiles come from the dry run's
+"after" values (calculate-player-stat-profiles.py --dry-run), so the rebuild can be
+checked before it is written. The player list still comes from the database.
 """
 
+import argparse
+import json
 import os
 import re
 import sys
@@ -121,7 +128,28 @@ def differs(column, a, b):
     return abs(float(a) - float(b)) > limit
 
 
+def apply_dry_run(path, players, careers):
+    """The dry run's "after" players columns and career profiles, in place of the
+    database values, for the players it rebuilt."""
+    after_by_id = {entry["id"]: entry["after"] for entry in json.loads(open(path, encoding="utf-8").read())["players"]}
+
+    for player in players:
+        after = after_by_id.get(player["id"])
+
+        if after:
+            player.update({column: after["players"].get(column) for column in CAREER_COLUMNS})
+
+            if after.get("career"):
+                careers[player["id"]] = after["career"]
+
+    print(f"-- Using the dry run's values for {len(after_by_id)} players ({path})\n")
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--dry-run-file", help="check the dry run's after values instead of the database's")
+    args = parser.parse_args()
+
     supabase = read_client()
     players = fetch_all(
         lambda: supabase.table("players")
@@ -140,6 +168,10 @@ def main():
             .order("id")
         )
     }
+
+    if args.dry_run_file:
+        apply_dry_run(args.dry_run_file, players, careers)
+
     by_name = {player["name"]: player for player in players}
 
     print("== Basketball Reference comparison (BBR / players columns / career profile)")

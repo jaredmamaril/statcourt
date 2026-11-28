@@ -116,6 +116,27 @@ class TotalsOnlyTest(unittest.TestCase):
         self.assertEqual(skipped_new, missing)
         self.assertEqual(updated, len(rows) - missing)
 
+    def test_padded_stored_team_codes_still_match(self):
+        # 1949-50 Denver was stored as "DN " (the API's padded code); API rows are trimmed.
+        db = existing_db()
+        db["player_season_stats"][0]["team"] += " "
+        rows = api_rows()
+
+        updated, skipped_new = importer.write_totals_only(
+            FakeSupabase(db), {"id": 7, "nba_id": FIXTURE["nba_id"]}, rows, dry_run=False
+        )
+
+        self.assertEqual((updated, skipped_new), (len(rows), 0))
+        self.assertIn({"id": 1}, [filters for filters, _ in db["updates"]])
+
+    def test_current_season_only_keeps_just_that_season(self):
+        rows = api_rows()
+        kept = importer.current_season_rows(rows, season="2021-22")
+
+        self.assertTrue(kept)
+        self.assertEqual({row["season"] for row in kept}, {"2021-22"})
+        self.assertEqual(len(kept), sum(row["season"] == "2021-22" for row in rows))
+
     def test_dry_run_writes_nothing(self):
         db = existing_db()
 
