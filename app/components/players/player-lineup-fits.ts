@@ -1,22 +1,5 @@
 import type { Player, StatMode } from "../court-data";
-
-function getStatsByMode(player: Player, statMode: StatMode) {
-  if (statMode === "peak") {
-    return (
-      player.statProfiles?.peak ?? player.statProfiles?.career ?? player.stats
-    );
-  }
-
-  if (statMode === "current") {
-    return (
-      player.statProfiles?.current ??
-      player.statProfiles?.career ??
-      player.stats
-    );
-  }
-
-  return player.statProfiles?.career ?? player.stats;
-}
+import { getStatsByMode } from "../../lib/player-stats";
 
 type LineupFitTier = "premium" | "strong" | "support" | "depth";
 

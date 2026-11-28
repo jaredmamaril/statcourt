@@ -12,10 +12,16 @@ import {
   RadarChart,
   ResponsiveContainer,
 } from "recharts";
+import {
+  getStatsByMode,
+  UNTRACKED_STAT,
+  UNTRACKED_STAT_LABEL,
+} from "../../../lib/player-stats";
 
 type StatLabelProps = {
   label: string;
-  value: number;
+  // null when the stat wasn't tracked yet: shows "—".
+  value: number | null;
   color: string;
   align?: "left" | "right";
 };
@@ -41,28 +47,15 @@ function StatLabel({ label, value, color, align = "left" }: StatLabelProps) {
         className="font-michroma text-[8px] font-bold sm:text-xs"
         style={{ color }}
       >
-        {value}
+        {value ?? (
+          <>
+            <span aria-hidden="true">{UNTRACKED_STAT}</span>
+            <span className="sr-only">{UNTRACKED_STAT_LABEL}</span>
+          </>
+        )}
       </span>
     </div>
   );
-}
-
-function getRadarStats(player: Player, statMode: StatMode) {
-  if (statMode === "peak") {
-    return (
-      player.statProfiles?.peak ?? player.statProfiles?.career ?? player.stats
-    );
-  }
-
-  if (statMode === "current") {
-    return (
-      player.statProfiles?.current ??
-      player.statProfiles?.career ??
-      player.stats
-    );
-  }
-
-  return player.statProfiles?.career ?? player.stats;
 }
 
 export function PlayerCardRadar({
@@ -70,7 +63,7 @@ export function PlayerCardRadar({
   statMode,
   isCardFlipped,
 }: PlayerCardRadarProps) {
-  const stats = getRadarStats(player, statMode);
+  const stats = getStatsByMode(player, statMode);
 
   if (!isCardFlipped) return null;
 
@@ -106,31 +99,31 @@ export function PlayerCardRadar({
   return (
     <div className="relative z-10 mt-1 h-40 w-full sm:mt-2 sm:h-48">
       <div className="absolute left-0 top-0 z-10 ml-3 flex h-full flex-col justify-around py-1 sm:ml-6 sm:py-2">
-        <StatLabel label="FT%" value={stats.ftPercent ?? 0} color={teamColor} />
+        <StatLabel label="FT%" value={stats.ftPercent} color={teamColor} />
         <StatLabel
           label="3PT%"
-          value={stats.threePercent ?? 0}
+          value={stats.threePercent}
           color={teamColor}
         />
-        <StatLabel label="FG%" value={stats.fgPercent ?? 0} color={teamColor} />
+        <StatLabel label="FG%" value={stats.fgPercent} color={teamColor} />
       </div>
 
       <div className="absolute right-0 top-0 z-10 mr-3 flex h-full flex-col justify-around py-1 sm:mr-6 sm:py-2">
         <StatLabel
           label="PPG"
-          value={stats.ppg ?? 0}
+          value={stats.ppg}
           color={teamColor}
           align="right"
         />
         <StatLabel
           label="RPG"
-          value={stats.rpg ?? 0}
+          value={stats.rpg}
           color={teamColor}
           align="right"
         />
         <StatLabel
           label="APG"
-          value={stats.apg ?? 0}
+          value={stats.apg}
           color={teamColor}
           align="right"
         />

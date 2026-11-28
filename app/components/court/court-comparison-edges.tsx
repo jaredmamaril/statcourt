@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { getTeamColor, type Player, type StatMode } from "../court-data";
+import { getStatsByMode } from "../../lib/player-stats";
 
 type CourtComparisonEdgesProps = {
   leftPlayer?: Player;
@@ -59,24 +60,6 @@ function getEfficiency(stats: {
     (stats.threePercent ?? 0) * 0.35 +
     (stats.ftPercent ?? 0) * 0.2
   );
-}
-
-function getStatsByMode(player: Player, statMode: StatMode) {
-  if (statMode === "peak") {
-    return (
-      player.statProfiles?.peak ?? player.statProfiles?.career ?? player.stats
-    );
-  }
-
-  if (statMode === "current") {
-    return (
-      player.statProfiles?.current ??
-      player.statProfiles?.career ??
-      player.stats
-    );
-  }
-
-  return player.statProfiles?.career ?? player.stats;
 }
 
 export function CourtComparisonEdges({

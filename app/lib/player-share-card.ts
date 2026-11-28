@@ -1,8 +1,4 @@
-import type {
-  Player,
-  PlayerStatProfile,
-  PlayerStats,
-} from "../components/court-data";
+import type { Player } from "../components/court-data";
 import {
   getPlayerRating,
   type PlayerStatProfileMode,
@@ -17,6 +13,11 @@ import {
 } from "./player-season";
 import { filterPeakPlayers } from "./player-peak";
 import { findPlayerBySlug } from "./player-slug";
+import {
+  formatStat,
+  getStatProfile,
+  getStatsByMode,
+} from "./player-stats";
 
 export type PlayerShareCardMode = PlayerStatProfileMode;
 
@@ -85,14 +86,6 @@ const overallCategories = {
 
 const nameSuffixes = new Set(["jr", "sr", "ii", "iii", "iv", "v"]);
 
-function toNumberOrNull(value: number | null | undefined) {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-
-function formatStat(value: number | null) {
-  return value === null ? "--" : value.toFixed(1);
-}
-
 export function getPlayerInitials(name: string) {
   const words = name
     .split(/\s+/)
@@ -108,20 +101,6 @@ export function getPlayerInitials(name: string) {
 }
 
 // Same fallback as the profile page and getPlayerRating: mode profile, then career, then base stats.
-function getModeStats(
-  player: Player,
-  mode: PlayerShareCardMode,
-): PlayerStatProfile | PlayerStats {
-  const profiles = player.statProfiles;
-
-  if (mode === "peak") return profiles?.peak ?? profiles?.career ?? player.stats;
-  if (mode === "current") {
-    return profiles?.current ?? profiles?.career ?? player.stats;
-  }
-
-  return profiles?.career ?? player.stats;
-}
-
 // Peak and career ranks match the rankings page: every player sorted by the mode's
 // overall rating. Current-mode ranks only compare players eligible for Current Season
 // rankings (isEligibleForCurrentRankings). Inactive players get no rank: their current
@@ -180,7 +159,7 @@ export function buildPlayerShareCardSources(
   );
 
   return players.map((player, index) => {
-    const stats = getModeStats(player, mode);
+    const stats = getStatsByMode(player, mode);
     const seasonStart =
       mode === "current" ? getCurrentSeasonStartYear(player) : null;
 
@@ -190,11 +169,11 @@ export function buildPlayerShareCardSources(
       team: player.team,
       position: player.position,
       hasProfile: Boolean(player.statProfiles?.[mode]),
-      seasonLabel: ("seasonLabel" in stats ? stats.seasonLabel : null) ?? null,
-      ppg: toNumberOrNull(stats.ppg),
-      rpg: toNumberOrNull(stats.rpg),
-      apg: toNumberOrNull(stats.apg),
-      fgPercent: toNumberOrNull(stats.fgPercent),
+      seasonLabel: getStatProfile(player, mode)?.seasonLabel ?? null,
+      ppg: stats.ppg,
+      rpg: stats.rpg,
+      apg: stats.apg,
+      fgPercent: stats.fgPercent,
       overall: overalls[index],
       rank: rankByIndex.get(index) ?? null,
       // Not on an active roster (or, without roster data, didn't play this season):

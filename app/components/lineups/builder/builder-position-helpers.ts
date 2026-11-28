@@ -1,36 +1,13 @@
-import type { LineupSlot, Player, PlayerStats } from "../../court-data";
+import type { LineupSlot, Player } from "../../court-data";
 import {
   getPlayerRating,
   type PlayerRatingCategory,
   type PlayerStatProfileMode,
 } from "../../player-ratings";
+import { getStatsByMode } from "../../../lib/player-stats";
 
 export type BuilderStatProfileMode = PlayerStatProfileMode;
 export type PositionFit = "natural" | "flex" | "reach" | "mismatch";
-
-function getStatsByMode(
-  player: Player,
-  statProfileMode: BuilderStatProfileMode,
-): PlayerStats {
-  const profile =
-    statProfileMode === "peak"
-      ? (player.statProfiles?.peak ?? player.statProfiles?.career)
-      : statProfileMode === "current"
-        ? (player.statProfiles?.current ?? player.statProfiles?.career)
-        : player.statProfiles?.career;
-
-  return {
-    games: profile?.games ?? player.stats.games,
-    ppg: profile?.ppg ?? player.stats.ppg,
-    rpg: profile?.rpg ?? player.stats.rpg,
-    apg: profile?.apg ?? player.stats.apg,
-    spg: profile?.spg ?? player.stats.spg,
-    bpg: profile?.bpg ?? player.stats.bpg,
-    fgPercent: profile?.fgPercent ?? player.stats.fgPercent,
-    threePercent: profile?.threePercent ?? player.stats.threePercent,
-    ftPercent: profile?.ftPercent ?? player.stats.ftPercent,
-  };
-}
 
 function upgradeFit(fit: PositionFit): PositionFit {
   if (fit === "mismatch") return "reach";

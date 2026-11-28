@@ -9,6 +9,7 @@ import {
 } from "recharts";
 import type { TooltipContentProps } from "recharts";
 import type { RadarStatRow } from "../court-data";
+import { UNTRACKED_STAT, UNTRACKED_STAT_LABEL } from "../../lib/player-stats";
 
 type PlayerComparisonRadarProps = {
   radarData: RadarStatRow[];
@@ -42,14 +43,16 @@ export function PlayerComparisonRadar({
           className="mt-1.5 font-michroma brightness-125"
           style={{ color: leftColor }}
         >
-          {selectedLeftPlayerName || "Player 1"}: {data.playerOneActual}
+          {selectedLeftPlayerName || "Player 1"}:{" "}
+          {data.playerOneActual ?? UNTRACKED_STAT}
         </p>
 
         <p
           className="mt-1 font-michroma brightness-125"
           style={{ color: rightColor }}
         >
-          {selectedRightPlayerName || "Player 2"}: {data.playerTwoActual}
+          {selectedRightPlayerName || "Player 2"}:{" "}
+          {data.playerTwoActual ?? UNTRACKED_STAT}
         </p>
       </div>
     );
@@ -63,7 +66,7 @@ export function PlayerComparisonRadar({
         {radarData
           .map(
             (row) =>
-              `${row.stat}, ${selectedLeftPlayerName || "Player 1"} ${row.playerOneActual}, ${selectedRightPlayerName || "Player 2"} ${row.playerTwoActual}`,
+              `${row.stat}, ${selectedLeftPlayerName || "Player 1"} ${row.playerOneActual ?? UNTRACKED_STAT_LABEL}, ${selectedRightPlayerName || "Player 2"} ${row.playerTwoActual ?? UNTRACKED_STAT_LABEL}`,
           )
           .join("; ")}
         .

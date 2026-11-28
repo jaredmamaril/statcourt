@@ -87,10 +87,11 @@ export function getTopArchetypeDistribution(
 
 function getVersatilityScore(player: Player) {
   const ppgScore = normalizeStat(player.stats.ppg, statMaxValues.ppg);
-  const rpgScore = normalizeStat(player.stats.rpg, statMaxValues.rpg);
+  const rpgScore = normalizeStat(player.stats.rpg ?? 0, statMaxValues.rpg);
   const apgScore = normalizeStat(player.stats.apg, statMaxValues.apg);
+  // Untracked threes (null) add nothing, as before (they used to be stored as 0).
   const threeScore = normalizeStat(
-    player.stats.threePercent,
+    player.stats.threePercent ?? 0,
     statMaxValues.threePercent,
   );
 
@@ -117,13 +118,13 @@ export function getPlayerDatabaseLeaders(players: Player[]) {
   const qualifiedShooters = players.filter(
     (player) =>
       (player.stats.games ?? 0) >= 400 &&
-      player.stats.threePercent >= 35 &&
+      (player.stats.threePercent ?? 0) >= 35 &&
       player.stats.ftPercent >= 75 &&
       player.stats.ppg >= 12,
   );
 
   const getShooterScore = (player: Player) =>
-    player.stats.threePercent * 0.55 +
+    (player.stats.threePercent ?? 0) * 0.55 +
     player.stats.ftPercent * 0.25 +
     normalizeStat(player.stats.ppg, statMaxValues.ppg) * 0.2;
 

@@ -1,4 +1,5 @@
 import { getTeamColor, type Player, type StatMode } from "../court-data";
+import { getStatsByMode } from "../../lib/player-stats";
 
 function formatCategoryList(categories: string[]) {
   if (categories.length === 0) return "";
@@ -30,24 +31,6 @@ type MatchupStats = {
   threePercent?: number | null;
   ftPercent?: number | null;
 };
-
-function getStatsByMode(player: Player, statMode: StatMode): MatchupStats {
-  if (statMode === "peak") {
-    return (
-      player.statProfiles?.peak ?? player.statProfiles?.career ?? player.stats
-    );
-  }
-
-  if (statMode === "current") {
-    return (
-      player.statProfiles?.current ??
-      player.statProfiles?.career ??
-      player.stats
-    );
-  }
-
-  return player.statProfiles?.career ?? player.stats;
-}
 
 function getEfficiency(stats: MatchupStats) {
   return (

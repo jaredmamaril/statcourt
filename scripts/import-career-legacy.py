@@ -1,3 +1,4 @@
+import argparse
 import sys
 import time
 import random
@@ -38,6 +39,17 @@ TEST_PLAYER_NAMES = set()
 
 #$env:PYTHONIOENCODING="utf-8"
 #python scripts/import-career-legacy.py > scripts/career-legacy-output.sql
+# Every player (no batch limit), SQL only for values that change, e.g. after the
+# issue #37 profile rebuild changes the career columns this score reads:
+#python scripts/import-career-legacy.py --all --changed-only > scripts/career-legacy-output.sql
+
+
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(description="Print career_legacy updates as SQL.")
+    parser.add_argument("--all", action="store_true", help="every player, ignoring IMPORT_LIMIT and IMPORT_START_AFTER")
+    parser.add_argument("--changed-only", action="store_true", help="only print updates whose value changes")
+
+    return parser.parse_args(argv)
 
 
 def load_env_file():
@@ -66,14 +78,42 @@ def get_supabase_client():
     return create_client(url, key)
 
 
-def get_players_to_import(supabase):
+PLAYER_COLUMNS = (
+    "nba_id, name, games, ppg, rpg, apg, from_year, to_year, career_legacy, "
+    "playoff_games, playoff_seasons, playoff_points, playoff_rebounds, "
+    "playoff_assists, playoff_ppg, playoff_rpg, playoff_apg, playoff_ts_percent"
+)
+
+
+def get_all_players(supabase, page_size=1000):
+    rows, start = [], 0
+
+    while True:
+        page = (
+            supabase.table("players")
+            .select(PLAYER_COLUMNS)
+            .not_.is_("nba_id", "null")
+            .order("name")
+            .range(start, start + page_size - 1)
+            .execute()
+            .data
+            or []
+        )
+        rows.extend(page)
+
+        if len(page) < page_size:
+            return {int(row["nba_id"]): row for row in rows if row.get("nba_id")}
+
+        start += page_size
+
+
+def get_players_to_import(supabase, everyone=False):
+    if everyone:
+        return get_all_players(supabase)
+
     query = (
         supabase.table("players")
-        .select(
-            "nba_id, name, games, ppg, rpg, apg, from_year, to_year, "
-            "playoff_games, playoff_seasons, playoff_points, playoff_rebounds, "
-            "playoff_assists, playoff_ppg, playoff_rpg, playoff_apg, playoff_ts_percent"
-        )
+        .select(PLAYER_COLUMNS)
         .not_.is_("nba_id", "null")
         .order("name")
     )
@@ -547,9 +587,14 @@ def calculate_career_legacy(counts, seasons, player):
     return round(raw_score, 1), career_legacy
 
 
-def main():
+def same_score(stored, new):
+    return stored is not None and new is not None and float(stored) == float(new)
+
+
+def main(argv=None):
+    args = parse_args(argv)
     supabase = get_supabase_client()
-    players_to_import = get_players_to_import(supabase)
+    players_to_import = get_players_to_import(supabase, everyone=args.all)
 
     for nba_id, player in players_to_import.items():
         name = player["name"]
@@ -558,6 +603,9 @@ def main():
             counts, seasons = get_award_profile_from_supabase(supabase, nba_id)
             raw_score, career_legacy = calculate_career_legacy(counts, seasons, player)
             lead_titles, star_titles, role_titles = get_championship_role_breakdown(seasons, counts, player,)
+
+            if args.changed_only and same_score(player.get("career_legacy"), career_legacy):
+                continue
 
             print(
                 f"-- {name}: raw={raw_score}, legacy={career_legacy}, "
