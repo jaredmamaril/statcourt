@@ -1,4 +1,5 @@
 import argparse
+import json
 import os
 import sys
 from pathlib import Path
@@ -12,6 +13,9 @@ if hasattr(sys.stdout, "reconfigure"):
 #python -u scripts/import-star-power.py > scripts/star-power-output.sql
 # Only values that change (run after career legacy, which this score reads):
 #python -u scripts/import-star-power.py --changed-only > scripts/star-power-output.sql
+# Only the change the new career stats (and career legacy) cause, keeping any other
+# difference between the stored value and today's formula:
+#python -u scripts/import-star-power.py --baseline-file backups/player-tables-<stamp>/players.json > scripts/star-power-output.sql
 
 
 def load_env_file():
@@ -127,18 +131,49 @@ def estimate_star_power(player):
     return round(max(25, min(score, 100)))
 
 
+# The columns this score reads; --baseline-file swaps in their old values.
+STAT_COLUMNS = ("ppg", "apg", "games", "three_percent", "ft_percent", "career_legacy")
+
+
+def stats_caused_star_power(stored, new_score, baseline_score):
+    """The stored value moved by what the new stats change, or None when they change
+    nothing (any other gap between stored and today's formula is kept)."""
+    delta = new_score - baseline_score
+
+    if stored is None or delta == 0:
+        return None
+
+    return int(min(100, max(25, round(float(stored) + delta))))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Print star_power updates as SQL.")
     parser.add_argument("--changed-only", action="store_true", help="only print updates whose value changes")
+    parser.add_argument(
+        "--baseline-file",
+        help="players.json from before a stats change: write stored + (score now - score with the "
+        "baseline stats and career legacy), and only where that difference isn't 0",
+    )
     args = parser.parse_args(argv)
     players = get_players()
+    baseline = None
+
+    if args.baseline_file:
+        rows = json.loads(open(args.baseline_file, encoding="utf-8").read())
+        baseline = {int(row["nba_id"]): row for row in rows if row.get("nba_id") is not None}
 
     for player in players:
         nba_id = player["nba_id"]
         name = player["name"]
         star_power = estimate_star_power(player)
 
-        if args.changed_only and player.get("star_power") is not None and float(player["star_power"]) == star_power:
+        if baseline is not None:
+            old = {**player, **{column: baseline.get(nba_id, {}).get(column) for column in STAT_COLUMNS}}
+            star_power = stats_caused_star_power(player.get("star_power"), star_power, estimate_star_power(old))
+
+            if star_power is None:
+                continue
+        elif args.changed_only and player.get("star_power") is not None and float(player["star_power"]) == star_power:
             continue
 
         print(f"-- {name}")

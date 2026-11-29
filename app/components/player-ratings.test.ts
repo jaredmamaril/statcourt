@@ -6,6 +6,7 @@ import {
   type PlayerStatProfile,
 } from "./court-data";
 import { getPlayerRating, getShootingScores } from "./player-ratings";
+import { calibrateUntrackedShooting } from "../lib/untracked-shooting";
 
 // Bill Russell's career (1956-69): no steals, blocks or threes were tracked yet.
 const russellCareer: PlayerStatProfile = {
@@ -53,11 +54,15 @@ const fgScore = normalizeStat(44.0, statMaxValues.fgPercent);
 const ftScore = normalizeStat(56.1, statMaxValues.ftPercent);
 
 describe("untracked threes (pre-1979-80)", () => {
-  it("rates shooting from FG% and FT% only, with no penalty and no bonus", () => {
+  it("rates shooting from FG% and FT% only, calibrated against his era", () => {
     const scores = getShootingScores(russellCareer, "career");
 
     expect(scores.threesUntracked).toBe(true);
-    expect(scores.shootingScore).toBeCloseTo(fgScore * 0.5 + ftScore * 0.5, 10);
+    expect(scores.fgFtScore).toBeCloseTo(fgScore * 0.5 + ftScore * 0.5, 10);
+    expect(scores.shootingScore).toBeCloseTo(
+      calibrateUntrackedShooting(scores.fgFtScore, "career"),
+      10,
+    );
   });
 
   it("keeps efficiency's FG, FT and scoring parts in proportion", () => {

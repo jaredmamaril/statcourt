@@ -1,5 +1,6 @@
 import { normalizeStat, statMaxValues, type Player } from "./court-data";
 import { getStatModeForRating, getStatsByMode } from "../lib/player-stats";
+import { calibrateUntrackedShooting } from "../lib/untracked-shooting";
 
 export type PlayerRatingCategory =
   | "careerOverall"
@@ -272,16 +273,18 @@ export function getShootingScores(
     statMaxValues.ftPercent,
   );
 
-  // Threes weren't tracked before 1979-80 (3P% and attempts both null). Those players
-  // are rated neutrally on shooting and efficiency: from FG% and FT% only, with no
-  // low-volume penalty and no bonus for the missing data. A tracked 0 attempts (3P%
-  // null, attempts 0) is not untracked and keeps the low-volume penalty.
+  // Threes weren't tracked before 1979-80 (3P% and attempts both null). Those players'
+  // shooting comes from FG% and FT%, calibrated by percentile against their own era
+  // (app/lib/untracked-shooting.ts): no low-volume penalty, and no bonus for the
+  // missing data. A tracked 0 attempts (3P% null, attempts 0) is not untracked and
+  // keeps the low-volume penalty.
   const threesUntracked =
     stats.threePercent == null &&
     stats.threeAttemptsPerGame == null;
+  const fgFtScore = fgScore * 0.5 + ftScore * 0.5;
 
   const shootingScore = threesUntracked
-    ? fgScore * 0.5 + ftScore * 0.5
+    ? calibrateUntrackedShooting(fgFtScore, statProfileMode)
     : stats.threeAttemptsPerGame != null
       ? threeScore * 0.45 +
         ftScore * 0.15 +
@@ -308,6 +311,7 @@ export function getShootingScores(
     shootingScore,
     efficiencyScore,
     threesUntracked,
+    fgFtScore,
   };
 }
 
