@@ -50,7 +50,8 @@ scripts/players-doesnt-work
 scripts/__pycache__/
 *.pyc
 
-# issue #37 backfill: local table backups and run logs
+# Pipeline output: local table backups, run logs and generated SQL
 backups/
-scripts/season-totals-backfill*.txt
+scripts/season-totals-*.txt
 scripts/player-stat-profiles-output.txt
+scripts/*-output.sql
