@@ -12,6 +12,8 @@ Run from the repo root with the service role key in .env.local:
     python -u scripts/import-player-season-stats.py
     # In-season refresh of active players (run import-player-directory.py first):
     python -u scripts/import-player-season-stats.py --active
+    # The same, writing only current-season rows (older seasons untouched):
+    python -u scripts/import-player-season-stats.py --active --current-season-only
     # Issue #37 backfill: every player whose rows don't have totals yet. Resumable and
     # idempotent: stop any time (Ctrl+C) and run it again to continue.
     python -u scripts/import-player-season-stats.py --backfill-totals *> scripts/season-totals-backfill.txt
@@ -71,8 +73,21 @@ def parse_args(argv=None):
         help="only fill the total columns (and totals_imported_at) of rows that already exist; "
         "never changes per-game or percentage columns and never inserts rows",
     )
+    parser.add_argument(
+        "--current-season-only",
+        action="store_true",
+        help="write only the current season's rows (games, per-game, percentages and totals "
+        "together); older seasons are left as they are",
+    )
 
     return parser.parse_args(argv)
+
+
+def current_season_rows(rows, season=None):
+    """Only the rows of the current season (e.g. an in-season refresh with --active)."""
+    season = season or current_nba_season()
+
+    return [row for row in rows if row["season"] == season]
 
 
 def pause_between_nba_calls():
@@ -268,11 +283,17 @@ def get_player_season_rows(player, imported_at, include_totals):
     return rows
 
 
+def row_key(row):
+    # (season, team) with the team trimmed: a few old rows were stored with the API's
+    # padded code (1949-50 Denver is "DN "), while new rows are trimmed ("DN").
+    return row["season"], (row["team"] or "").strip()
+
+
 def write_totals_only(supabase, player, rows, dry_run):
     """Updates the total columns of this player's existing rows, matched by (season,
     team), one row at a time by id. Returns (updated, new rows skipped)."""
     existing = {
-        (row["season"], row["team"]): row["id"]
+        row_key(row): row["id"]
         for row in (
             supabase.table("player_season_stats")
             .select("id, season, team")
@@ -285,7 +306,7 @@ def write_totals_only(supabase, player, rows, dry_run):
     updated = skipped_new = 0
 
     for row in rows:
-        row_id = existing.get((row["season"], row["team"]))
+        row_id = existing.get(row_key(row))
 
         if row_id is None:
             skipped_new += 1
@@ -304,7 +325,7 @@ def write_totals_only(supabase, player, rows, dry_run):
 def find_orphan_rows(supabase, player, written_rows):
     """Rows in the database the NBA API no longer returns for this player (e.g. an
     old team code). They keep the player pending; listed for review, never deleted."""
-    written = {(row["season"], row["team"]) for row in written_rows}
+    written = {row_key(row) for row in written_rows}
     pending = (
         supabase.table("player_season_stats")
         .select("season, team")
@@ -315,7 +336,7 @@ def find_orphan_rows(supabase, player, written_rows):
         or []
     )
 
-    return [f"{row['season']} {row['team']}" for row in pending if (row["season"], row["team"]) not in written]
+    return [f"{row['season']} {row['team']}" for row in pending if row_key(row) not in written]
 
 
 def format_duration(seconds):
@@ -353,6 +374,9 @@ def import_player_season_stats(args):
 
             try:
                 rows = get_player_season_rows(player, imported_at, include_totals)
+
+                if args.current_season_only:
+                    rows = current_season_rows(rows)
 
                 if not rows:
                     skipped += 1

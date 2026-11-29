@@ -15,6 +15,13 @@ import {
   type LineupReferenceScores,
   type LineupReferenceTier,
 } from "./lineups/lineup-reference-catalog";
+import { getStatsByMode as getModeStats, untrackedAsZero } from "../lib/player-stats";
+
+// Scouting rules compare stats with thresholds; an untracked stat (null) never
+// qualifies, the same as 0.
+function getStatsByMode(player: Player, statProfileMode: BuilderStatProfileMode) {
+  return untrackedAsZero(getModeStats(player, statProfileMode));
+}
 
 export type TeamGrades = {
   offense: string;
@@ -28,37 +35,6 @@ export type XFactorResult = {
   player: Player;
   description: string;
 };
-
-function getStatsByMode(
-  player: Player,
-  statProfileMode: BuilderStatProfileMode,
-): PlayerStats {
-  const profile =
-    statProfileMode === "peak"
-      ? (player.statProfiles?.peak ?? player.statProfiles?.career)
-      : statProfileMode === "current"
-        ? (player.statProfiles?.current ?? player.statProfiles?.career)
-        : player.statProfiles?.career;
-
-  return {
-    games: profile?.games ?? player.stats.games,
-    ppg: profile?.ppg ?? player.stats.ppg,
-    rpg: profile?.rpg ?? player.stats.rpg,
-    apg: profile?.apg ?? player.stats.apg,
-    spg: profile?.spg ?? player.stats.spg,
-    bpg: profile?.bpg ?? player.stats.bpg,
-    fgPercent: profile?.fgPercent ?? player.stats.fgPercent,
-    threePercent: profile?.threePercent ?? player.stats.threePercent,
-    ftPercent: profile?.ftPercent ?? player.stats.ftPercent,
-    threeMadePerGame:
-      profile?.threeMadePerGame ?? player.stats.threeMadePerGame,
-    threeAttemptsPerGame:
-      profile?.threeAttemptsPerGame ?? player.stats.threeAttemptsPerGame,
-    freeThrowAttemptsPerGame:
-      profile?.freeThrowAttemptsPerGame ??
-      player.stats.freeThrowAttemptsPerGame,
-  };
-}
 
 export type LineupScoutScores = {
   offense: number;

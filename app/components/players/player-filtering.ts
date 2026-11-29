@@ -9,27 +9,7 @@ import {
 } from "../court-data";
 import { getPlayerRating } from "../player-ratings";
 import type { PlayerRatingCategory } from "../player-ratings";
-
-function getActivePlayerStats(
-  player: Player,
-  selectedRatingView: PlayerRatingCategory,
-) {
-  if (selectedRatingView === "peakOverall") {
-    return (
-      player.statProfiles?.peak ?? player.statProfiles?.career ?? player.stats
-    );
-  }
-
-  if (selectedRatingView === "currentOverall") {
-    return (
-      player.statProfiles?.current ??
-      player.statProfiles?.career ??
-      player.stats
-    );
-  }
-
-  return player.statProfiles?.career ?? player.stats;
-}
+import { getStatModeForRating, getStatsByMode } from "../../lib/player-stats";
 
 type GetFilteredPlayersOptions = {
   players: Player[];
@@ -120,8 +100,8 @@ export function getFilteredPlayers({
 
       let result = 0;
 
-      const aStats = getActivePlayerStats(a, selectedRatingView);
-      const bStats = getActivePlayerStats(b, selectedRatingView);
+      const aStats = getStatsByMode(a, getStatModeForRating(selectedRatingView));
+      const bStats = getStatsByMode(b, getStatModeForRating(selectedRatingView));
       const { lastName: aLastName } = getNameParts(a.name);
       const { lastName: bLastName } = getNameParts(b.name);
 

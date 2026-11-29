@@ -1,5 +1,10 @@
 ﻿// This file contains the data and types related to players and their stats for the different pages.
 
+import {
+  getStatsByMode as getModeStats,
+  untrackedAsZero,
+} from "../lib/player-stats";
+
 // Global components
 
 // Types for player positions and teams
@@ -269,15 +274,17 @@ type CorePlayerStatKey =
   | "ftPercent";
 
 // Career per-game averages and career shooting percentages
+// players career columns. rpg, spg, bpg and threePercent are null when the NBA didn't
+// track them for any of the player's seasons (see app/lib/player-stats.ts).
 export type PlayerStats = {
   games?: number;
   ppg: number;
-  rpg: number;
+  rpg: number | null;
   apg: number;
-  spg?: number;
-  bpg?: number;
+  spg?: number | null;
+  bpg?: number | null;
   fgPercent: number;
-  threePercent: number;
+  threePercent: number | null;
   ftPercent: number;
   threeMadePerGame?: number | null;
   threeAttemptsPerGame?: number | null;
@@ -671,32 +678,10 @@ export type PlayerInsightResult = {
 
 export type StatMode = "career" | "peak" | "current";
 
-function getStatsByMode(player: Player, statMode: StatMode): PlayerStats {
-  const profile =
-    statMode === "peak"
-      ? (player.statProfiles?.peak ?? player.statProfiles?.career)
-      : statMode === "current"
-        ? (player.statProfiles?.current ?? player.statProfiles?.career)
-        : player.statProfiles?.career;
-
-  return {
-    games: profile?.games ?? player.stats.games,
-    ppg: profile?.ppg ?? player.stats.ppg,
-    rpg: profile?.rpg ?? player.stats.rpg,
-    apg: profile?.apg ?? player.stats.apg,
-    spg: profile?.spg ?? player.stats.spg,
-    bpg: profile?.bpg ?? player.stats.bpg,
-    fgPercent: profile?.fgPercent ?? player.stats.fgPercent,
-    threePercent: profile?.threePercent ?? player.stats.threePercent,
-    ftPercent: profile?.ftPercent ?? player.stats.ftPercent,
-    threeMadePerGame:
-      profile?.threeMadePerGame ?? player.stats.threeMadePerGame,
-    threeAttemptsPerGame:
-      profile?.threeAttemptsPerGame ?? player.stats.threeAttemptsPerGame,
-    freeThrowAttemptsPerGame:
-      profile?.freeThrowAttemptsPerGame ??
-      player.stats.freeThrowAttemptsPerGame,
-  };
+// Insight rules compare stats with thresholds; an untracked stat (null) never
+// qualifies, the same as 0.
+function getStatsByMode(player: Player, statMode: StatMode) {
+  return untrackedAsZero(getModeStats(player, statMode));
 }
 
 // Main function to get player insights
@@ -2217,8 +2202,9 @@ export type RadarStatRow = {
   stat: string;
   playerOne: number;
   playerTwo: number;
-  playerOneActual: number;
-  playerTwoActual: number;
+  // null when the stat wasn't tracked yet (shown as "—").
+  playerOneActual: number | null;
+  playerTwoActual: number | null;
 };
 
 // All unique teams in data

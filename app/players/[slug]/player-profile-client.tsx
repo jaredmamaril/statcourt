@@ -43,6 +43,12 @@ import { ShareButton } from "../../components/share/share-button";
 import { getShareImagePath, replaceModeInAddressBar } from "../../lib/share";
 import { track } from "../../lib/analytics";
 import { toPlayerSlug } from "../../lib/player-slug";
+import {
+  formatStat,
+  getStatsByMode,
+  UNTRACKED_STAT,
+  UNTRACKED_STAT_LABEL,
+} from "../../lib/player-stats";
 
 const statModeLabels: Record<StatMode, string> = {
   career: "Career",
@@ -52,34 +58,10 @@ const statModeLabels: Record<StatMode, string> = {
 
 const builderSlots: LineupSlot[] = ["PG", "SG", "SF", "PF", "C"];
 
-function getStatsByMode(player: Player, statMode: StatMode) {
-  if (statMode === "peak") {
-    return (
-      player.statProfiles?.peak ?? player.statProfiles?.career ?? player.stats
-    );
-  }
-
-  if (statMode === "current") {
-    return (
-      player.statProfiles?.current ??
-      player.statProfiles?.career ??
-      player.stats
-    );
-  }
-
-  return player.statProfiles?.career ?? player.stats;
-}
-
 function getProfileLabel(profile?: PlayerStatProfile | null) {
   if (!profile?.seasonLabel) return null;
 
   return profile.seasonLabel;
-}
-
-function formatNumber(value: number | null | undefined, fallback = "--") {
-  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
-
-  return value.toFixed(1);
 }
 
 type PlayerProfileClientProps = {
@@ -542,20 +524,20 @@ export function PlayerProfileClient({
                   </div>
 
                   <div className="mt-2 grid grid-cols-3 gap-1.5 lg:mt-3 lg:max-w-2xl lg:gap-3">
-                    <StatBox label="PPG" value={formatNumber(stats?.ppg)} />
-                    <StatBox label="RPG" value={formatNumber(stats?.rpg)} />
-                    <StatBox label="APG" value={formatNumber(stats?.apg)} />
+                    <StatBox label="PPG" value={formatStat(stats?.ppg)} />
+                    <StatBox label="RPG" value={formatStat(stats?.rpg)} />
+                    <StatBox label="APG" value={formatStat(stats?.apg)} />
                     <StatBox
                       label="FG%"
-                      value={formatNumber(stats?.fgPercent)}
+                      value={formatStat(stats?.fgPercent)}
                     />
                     <StatBox
                       label="3PT%"
-                      value={formatNumber(stats?.threePercent)}
+                      value={formatStat(stats?.threePercent)}
                     />
                     <StatBox
                       label="FT%"
-                      value={formatNumber(stats?.ftPercent)}
+                      value={formatStat(stats?.ftPercent)}
                     />
                   </div>
                 </div>
@@ -858,7 +840,14 @@ function StatBox({
         {label}
       </p>
       <p className="mt-1 font-michroma text-sm lg:text-xl" style={{ color }}>
-        {value}
+        {value === UNTRACKED_STAT ? (
+          <>
+            <span aria-hidden="true">{UNTRACKED_STAT}</span>
+            <span className="sr-only">{UNTRACKED_STAT_LABEL}</span>
+          </>
+        ) : (
+          value
+        )}
       </p>
     </div>
   );

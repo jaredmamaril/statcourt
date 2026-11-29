@@ -1,4 +1,6 @@
 import { normalizeStat, statMaxValues, type Player } from "./court-data";
+import { getStatModeForRating, getStatsByMode } from "../lib/player-stats";
+import { calibrateUntrackedShooting } from "../lib/untracked-shooting";
 
 export type PlayerRatingCategory =
   | "careerOverall"
@@ -78,40 +80,19 @@ function getPeakOverallScore({
   return toOverallRating(peakScore);
 }
 
+// Peak and Current overall always read their own profiles; other ratings follow the
+// selected stat mode.
 function getStatsForCategory(
   player: Player,
   category: PlayerRatingCategory,
   statProfileMode: PlayerStatProfileMode = "career",
 ) {
-  if (category === "peakOverall") {
-    return (
-      player.statProfiles?.peak ?? player.statProfiles?.career ?? player.stats
-    );
-  }
+  const mode =
+    category === "peakOverall" || category === "currentOverall"
+      ? getStatModeForRating(category)
+      : statProfileMode;
 
-  if (category === "currentOverall") {
-    return (
-      player.statProfiles?.current ??
-      player.statProfiles?.career ??
-      player.stats
-    );
-  }
-
-  if (statProfileMode === "peak") {
-    return (
-      player.statProfiles?.peak ?? player.statProfiles?.career ?? player.stats
-    );
-  }
-
-  if (statProfileMode === "current") {
-    return (
-      player.statProfiles?.current ??
-      player.statProfiles?.career ??
-      player.stats
-    );
-  }
-
-  return player.statProfiles?.career ?? player.stats;
+  return getStatsByMode(player, mode);
 }
 
 function getProfileMinimums(statProfileMode: PlayerStatProfileMode) {
@@ -228,7 +209,7 @@ function hasStableShootingHistory(
     ftPercent?: number | null;
   },
 ) {
-  const careerStats = player.statProfiles?.career ?? player.stats;
+  const careerStats = getStatsByMode(player, "career");
   const careerThreePercent = safeNumber(careerStats.threePercent, 0);
   const careerFtPercent = safeNumber(careerStats.ftPercent, 0);
   const activePpg = safeNumber(activeStats.ppg, 0);
@@ -250,6 +231,90 @@ function hasStableShootingHistory(
   return activePpg >= 18 && activeThreePercent >= 36 && activeFtPercent >= 78;
 }
 
+type ShootingStats = {
+  ppg?: number | null;
+  fgPercent?: number | null;
+  threePercent?: number | null;
+  ftPercent?: number | null;
+  threeAttemptsPerGame?: number | null;
+};
+
+// Shooting and efficiency scores (0-100 scale before toCategoryRating) for one set of
+// stats, plus the FG, 3P and FT scores the overall rating also uses.
+export function getShootingScores(
+  stats: ShootingStats,
+  statProfileMode: PlayerStatProfileMode,
+) {
+  const fgScore = normalizeStat(
+    safeNumber(stats.fgPercent, 0),
+    statMaxValues.fgPercent,
+  );
+  const shootingThreePercent = Math.min(
+    safeNumber(stats.threePercent, 0),
+    45,
+  );
+  const shootingFtPercent = Math.min(safeNumber(stats.ftPercent, 0), 92);
+  const threeAttemptsPerGame = safeNumber(stats.threeAttemptsPerGame, 0);
+  const threeAttemptsScore = normalizeStat(threeAttemptsPerGame, 10);
+  const hasMeaningfulThreeVolume =
+    stats.threeAttemptsPerGame != null &&
+    threeAttemptsPerGame >=
+      (statProfileMode === "career" ? 1.5 : statProfileMode === "peak" ? 2.5 : 3);
+  const lowVolumePenalty =
+    stats.threeAttemptsPerGame != null
+      ? Math.max(0, 4 - threeAttemptsPerGame) * 5
+      : 0;
+  const threeScore = normalizeStat(
+    shootingThreePercent,
+    statMaxValues.threePercent,
+  );
+  const ftScore = normalizeStat(
+    shootingFtPercent,
+    statMaxValues.ftPercent,
+  );
+
+  // Threes weren't tracked before 1979-80 (3P% and attempts both null). Those players'
+  // shooting comes from FG% and FT%, calibrated by percentile against their own era
+  // (app/lib/untracked-shooting.ts): no low-volume penalty, and no bonus for the
+  // missing data. A tracked 0 attempts (3P% null, attempts 0) is not untracked and
+  // keeps the low-volume penalty.
+  const threesUntracked =
+    stats.threePercent == null &&
+    stats.threeAttemptsPerGame == null;
+  const fgFtScore = fgScore * 0.5 + ftScore * 0.5;
+
+  const shootingScore = threesUntracked
+    ? calibrateUntrackedShooting(fgFtScore, statProfileMode)
+    : stats.threeAttemptsPerGame != null
+      ? threeScore * 0.45 +
+        ftScore * 0.15 +
+        threeAttemptsScore * 0.4 -
+        lowVolumePenalty
+      : threeScore * 0.7 + ftScore * 0.3;
+  const efficiencyThreeScore = hasMeaningfulThreeVolume ? threeScore : 0;
+  const efficiencyScoringScore = normalizeStat(
+    safeNumber(stats.ppg, 0),
+    28,
+  );
+  // Without three data, the other parts keep their weights relative to each other.
+  const efficiencyScore = threesUntracked
+    ? (fgScore * 0.4 + ftScore * 0.2 + efficiencyScoringScore * 0.2) / 0.8
+    : fgScore * 0.4 +
+      ftScore * 0.2 +
+      efficiencyThreeScore * 0.2 +
+      efficiencyScoringScore * 0.2;
+
+  return {
+    fgScore,
+    threeScore,
+    ftScore,
+    shootingScore,
+    efficiencyScore,
+    threesUntracked,
+    fgFtScore,
+  };
+}
+
 export function getPlayerRating(
   player: Player,
   category: PlayerRatingCategory = "careerOverall",
@@ -269,54 +334,11 @@ export function getPlayerRating(
     safeNumber(activeStats.apg, 0),
     statMaxValues.apg,
   );
-  const fgScore = normalizeStat(
-    safeNumber(activeStats.fgPercent, 0),
-    statMaxValues.fgPercent,
-  );
-  const shootingThreePercent = Math.min(
-    safeNumber(activeStats.threePercent, 0),
-    45,
-  );
-  const shootingFtPercent = Math.min(safeNumber(activeStats.ftPercent, 0), 92);
-  const threeAttemptsPerGame = safeNumber(activeStats.threeAttemptsPerGame, 0);
-  const threeAttemptsScore = normalizeStat(threeAttemptsPerGame, 10);
-  const hasMeaningfulThreeVolume =
-    activeStats.threeAttemptsPerGame != null &&
-    threeAttemptsPerGame >=
-      (statProfileMode === "career" ? 1.5 : statProfileMode === "peak" ? 2.5 : 3);
-  const lowVolumePenalty =
-    activeStats.threeAttemptsPerGame != null
-      ? Math.max(0, 4 - threeAttemptsPerGame) * 5
-      : 0;
-  const threeScore = normalizeStat(
-    shootingThreePercent,
-    statMaxValues.threePercent,
-  );
-  const ftScore = normalizeStat(
-    shootingFtPercent,
-    statMaxValues.ftPercent,
-  );
-
+  const { fgScore, threeScore, ftScore, shootingScore, efficiencyScore } =
+    getShootingScores(activeStats, statProfileMode);
   const scoringScore = ppgScore;
-  const shootingScore =
-    activeStats.threeAttemptsPerGame != null
-      ? threeScore * 0.45 +
-        ftScore * 0.15 +
-        threeAttemptsScore * 0.4 -
-        lowVolumePenalty
-      : threeScore * 0.7 + ftScore * 0.3;
   const playmakingScore = apgScore;
   const reboundingScore = rpgScore;
-  const efficiencyThreeScore = hasMeaningfulThreeVolume ? threeScore : 0;
-  const efficiencyScoringScore = normalizeStat(
-    safeNumber(activeStats.ppg, 0),
-    28,
-  );
-  const efficiencyScore =
-    fgScore * 0.4 +
-    ftScore * 0.2 +
-    efficiencyThreeScore * 0.2 +
-    efficiencyScoringScore * 0.2;
   const defenseScore = safeNumber(player.ratings.defense, 70);
   const starPowerScore = safeNumber(player.ratings.starPower, 40);
   const careerLegacyScore = safeNumber(player.ratings.careerLegacy, 30);

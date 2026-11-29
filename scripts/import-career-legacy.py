@@ -1,3 +1,5 @@
+import argparse
+import json
 import sys
 import time
 import random
@@ -38,6 +40,25 @@ TEST_PLAYER_NAMES = set()
 
 #$env:PYTHONIOENCODING="utf-8"
 #python scripts/import-career-legacy.py > scripts/career-legacy-output.sql
+# Every player (no batch limit), SQL only for values that change, e.g. after the
+# issue #37 profile rebuild changes the career columns this score reads:
+#python scripts/import-career-legacy.py --all --changed-only > scripts/career-legacy-output.sql
+# Only the change the new career stats cause, keeping any other difference between the
+# stored value and today's formula (pass the players table from before the rebuild):
+#python scripts/import-career-legacy.py --all --baseline-file backups/player-tables-<stamp>/players.json > scripts/career-legacy-output.sql
+
+
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(description="Print career_legacy updates as SQL.")
+    parser.add_argument("--all", action="store_true", help="every player, ignoring IMPORT_LIMIT and IMPORT_START_AFTER")
+    parser.add_argument("--changed-only", action="store_true", help="only print updates whose value changes")
+    parser.add_argument(
+        "--baseline-file",
+        help="players.json from before a stats change: write stored + (score with today's stats - "
+        "score with the baseline stats), and only where that difference isn't 0",
+    )
+
+    return parser.parse_args(argv)
 
 
 def load_env_file():
@@ -66,14 +87,42 @@ def get_supabase_client():
     return create_client(url, key)
 
 
-def get_players_to_import(supabase):
+PLAYER_COLUMNS = (
+    "nba_id, name, games, ppg, rpg, apg, from_year, to_year, career_legacy, "
+    "playoff_games, playoff_seasons, playoff_points, playoff_rebounds, "
+    "playoff_assists, playoff_ppg, playoff_rpg, playoff_apg, playoff_ts_percent"
+)
+
+
+def get_all_players(supabase, page_size=1000):
+    rows, start = [], 0
+
+    while True:
+        page = (
+            supabase.table("players")
+            .select(PLAYER_COLUMNS)
+            .not_.is_("nba_id", "null")
+            .order("name")
+            .range(start, start + page_size - 1)
+            .execute()
+            .data
+            or []
+        )
+        rows.extend(page)
+
+        if len(page) < page_size:
+            return {int(row["nba_id"]): row for row in rows if row.get("nba_id")}
+
+        start += page_size
+
+
+def get_players_to_import(supabase, everyone=False):
+    if everyone:
+        return get_all_players(supabase)
+
     query = (
         supabase.table("players")
-        .select(
-            "nba_id, name, games, ppg, rpg, apg, from_year, to_year, "
-            "playoff_games, playoff_seasons, playoff_points, playoff_rebounds, "
-            "playoff_assists, playoff_ppg, playoff_rpg, playoff_apg, playoff_ts_percent"
-        )
+        .select(PLAYER_COLUMNS)
         .not_.is_("nba_id", "null")
         .order("name")
     )
@@ -547,9 +596,36 @@ def calculate_career_legacy(counts, seasons, player):
     return round(raw_score, 1), career_legacy
 
 
-def main():
+def same_score(stored, new):
+    return stored is not None and new is not None and float(stored) == float(new)
+
+
+# The career columns this score reads; --baseline-file swaps in their old values.
+STAT_COLUMNS = ("games", "ppg", "rpg", "apg")
+
+
+def load_baseline(path):
+    rows = json.loads(open(path, encoding="utf-8").read())
+
+    return {int(row["nba_id"]): row for row in rows if row.get("nba_id") is not None}
+
+
+def stats_caused_legacy(stored, new_score, baseline_score):
+    """The stored value moved by what the new stats change, or None when they change
+    nothing (any other gap between stored and today's formula is kept)."""
+    delta = new_score - baseline_score
+
+    if stored is None or abs(delta) < 0.05:
+        return None
+
+    return round(min(100, max(0, float(stored) + delta)), 1)
+
+
+def main(argv=None):
+    args = parse_args(argv)
     supabase = get_supabase_client()
-    players_to_import = get_players_to_import(supabase)
+    players_to_import = get_players_to_import(supabase, everyone=args.all)
+    baseline = load_baseline(args.baseline_file) if args.baseline_file else None
 
     for nba_id, player in players_to_import.items():
         name = player["name"]
@@ -558,6 +634,16 @@ def main():
             counts, seasons = get_award_profile_from_supabase(supabase, nba_id)
             raw_score, career_legacy = calculate_career_legacy(counts, seasons, player)
             lead_titles, star_titles, role_titles = get_championship_role_breakdown(seasons, counts, player,)
+
+            if baseline is not None:
+                old_player = {**player, **{column: baseline.get(nba_id, {}).get(column) for column in STAT_COLUMNS}}
+                _, baseline_legacy = calculate_career_legacy(counts, seasons, old_player)
+                career_legacy = stats_caused_legacy(player.get("career_legacy"), career_legacy, baseline_legacy)
+
+                if career_legacy is None:
+                    continue
+            elif args.changed_only and same_score(player.get("career_legacy"), career_legacy):
+                continue
 
             print(
                 f"-- {name}: raw={raw_score}, legacy={career_legacy}, "

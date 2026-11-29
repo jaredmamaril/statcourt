@@ -14,7 +14,10 @@ import { getSeasonStartYear } from "./player-season";
 // - At most one season may sit between the two (missed, or below the minimum): the pair
 //   is two qualifying seasons next to each other among the player's qualifying seasons,
 //   at most two years apart. Bigger gaps don't pair.
-// - The two seasons are combined with games-weighted averages.
+// - The two seasons are combined from their totals, like Basketball Reference: per-game
+//   stats are total / games and percentages are made / attempted. A stat the NBA didn't
+//   track yet (steals and blocks before 1973-74, threes before 1979-80) stays null.
+//   Rows without totals fall back to games-weighted averages.
 // - The best pair is the one with the highest Peak overall rating, the same rating the
 //   rankings use. Players with fewer than two qualifying seasons have no peak.
 
@@ -43,9 +46,51 @@ export type SeasonStatRow = {
   threeMadePerGame?: number | null;
   threeAttemptsPerGame?: number | null;
   freeThrowAttemptsPerGame?: number | null;
-};
+} & Partial<Record<TotalKey, number | null>>;
 
-type StatKey = Exclude<keyof SeasonStatRow, "season" | "team" | "games">;
+// player_season_stats totals (null = not tracked that season).
+const TOTAL_KEYS = [
+  "minutes",
+  "pts",
+  "reb",
+  "ast",
+  "stl",
+  "blk",
+  "fgm",
+  "fga",
+  "fg3m",
+  "fg3a",
+  "ftm",
+  "fta",
+] as const;
+
+type TotalKey = (typeof TOTAL_KEYS)[number];
+type SeasonTotals = Record<TotalKey, number | null>;
+
+// Per-game stat -> total, and percentage -> (made, attempted), as in
+// scripts/career_totals.py.
+const PER_GAME_TOTALS = {
+  minutesPerGame: "minutes",
+  ppg: "pts",
+  rpg: "reb",
+  apg: "ast",
+  spg: "stl",
+  bpg: "blk",
+  threeMadePerGame: "fg3m",
+  threeAttemptsPerGame: "fg3a",
+  freeThrowAttemptsPerGame: "fta",
+} as const satisfies Partial<Record<StatKey, TotalKey>>;
+
+const PERCENT_TOTALS = {
+  fgPercent: ["fgm", "fga"],
+  threePercent: ["fg3m", "fg3a"],
+  ftPercent: ["ftm", "fta"],
+} as const satisfies Partial<Record<StatKey, readonly [TotalKey, TotalKey]>>;
+
+type StatKey = Exclude<
+  keyof SeasonStatRow,
+  "season" | "team" | "games" | TotalKey
+>;
 
 const STAT_KEYS: StatKey[] = [
   "minutesPerGame",
@@ -62,9 +107,11 @@ const STAT_KEYS: StatKey[] = [
   "freeThrowAttemptsPerGame",
 ];
 
-export type PlayerSeason = Omit<SeasonStatRow, "team"> & {
+export type PlayerSeason = Omit<SeasonStatRow, "team" | TotalKey> & {
   startYear: number;
   games: number;
+  // The season's totals, or null when its rows don't have them.
+  totals?: SeasonTotals | null;
 };
 
 export type PeakContext = {
@@ -80,6 +127,87 @@ function toNumber(value: number | null | undefined) {
 
 function round1(value: number) {
   return Math.round(value * 10) / 10;
+}
+
+// One decimal, halves up, on the value's shortest decimal form: the same as
+// round_stat in scripts/career_totals.py (25.35 -> 25.4), so app and pipeline agree.
+export function roundStat(value: number) {
+  const [whole, fraction = ""] = Math.abs(value).toString().split(".");
+
+  if (/e/i.test(whole)) return round1(value);
+
+  const tenths = Number(whole) * 10 + Number(fraction[0] ?? 0);
+  const rounded = (tenths + (Number(fraction[1] ?? 0) >= 5 ? 1 : 0)) / 10;
+
+  return value < 0 ? -rounded : rounded;
+}
+
+// A season's totals: null unless every row has them (points are always tracked, so a
+// row without pts hasn't been backfilled). Each total is null when no row tracked it.
+function sumTotals(rows: readonly SeasonStatRow[]): SeasonTotals | null {
+  if (rows.length === 0 || rows.some((row) => toNumber(row.pts) === null)) {
+    return null;
+  }
+
+  const totals = {} as SeasonTotals;
+
+  for (const key of TOTAL_KEYS) {
+    const values = rows
+      .map((row) => toNumber(row[key]))
+      .filter((value): value is number => value !== null);
+
+    totals[key] = values.length > 0 ? values.reduce((a, b) => a + b, 0) : null;
+  }
+
+  return totals;
+}
+
+// Stats for seasons that all have totals: each total over the games of the seasons
+// that tracked it, each percentage from made / attempted.
+function combineTotals(seasons: readonly PlayerSeason[]) {
+  const stats: Partial<Record<StatKey, number | null>> = {};
+
+  for (const [stat, total] of Object.entries(PER_GAME_TOTALS) as [
+    StatKey,
+    TotalKey,
+  ][]) {
+    let sum = 0;
+    let games = 0;
+
+    for (const season of seasons) {
+      const value = season.totals?.[total];
+
+      if (value == null) continue;
+
+      sum += value;
+      games += season.games;
+    }
+
+    stats[stat] = games > 0 ? roundStat(sum / games) : null;
+  }
+
+  for (const [stat, [made, attempted]] of Object.entries(PERCENT_TOTALS) as [
+    StatKey,
+    readonly [TotalKey, TotalKey],
+  ][]) {
+    let madeSum = 0;
+    let attemptedSum = 0;
+
+    for (const season of seasons) {
+      const madeValue = season.totals?.[made];
+      const attemptedValue = season.totals?.[attempted];
+
+      if (madeValue == null || attemptedValue == null) continue;
+
+      madeSum += madeValue;
+      attemptedSum += attemptedValue;
+    }
+
+    stats[stat] =
+      attemptedSum > 0 ? roundStat((madeSum / attemptedSum) * 100) : null;
+  }
+
+  return stats;
 }
 
 type StatRow = Partial<Record<StatKey, number | null>> & { games: number | null };
@@ -133,7 +261,13 @@ export function consolidateSeasons(rows: readonly SeasonStatRow[]): PlayerSeason
 
     if (startYear === null || games <= 0) continue;
 
-    seasons.push({ season, startYear, games, ...combineRows(chosen) });
+    seasons.push({
+      season,
+      startYear,
+      games,
+      ...combineRows(chosen),
+      totals: sumTotals(chosen),
+    });
   }
 
   return seasons.sort((a, b) => a.startYear - b.startYear);
@@ -175,12 +309,16 @@ export function canPairPeakSeasons(first: PlayerSeason, second: PlayerSeason) {
   return gap >= 1 && gap <= MAX_PEAK_SEASON_GAP_YEARS;
 }
 
-// Two seasons combined into a peak profile with games-weighted averages.
+// Two seasons combined into a peak profile: from their totals when both have them,
+// otherwise with games-weighted averages.
 export function combinePeakSeasons(
   first: PlayerSeason,
   second: PlayerSeason,
 ): PlayerStatProfile {
-  const stats = combineRows([first, second]);
+  const stats =
+    first.totals && second.totals
+      ? combineTotals([first, second])
+      : combineRows([first, second]);
 
   return {
     profileType: "peak",

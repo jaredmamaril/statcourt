@@ -9,6 +9,7 @@ import {
   findTwoSeasonPeak,
   getMaxTeamGamesBySeason,
   getSeasonMinGames,
+  roundStat,
   withTwoSeasonPeak,
   type SeasonStatRow,
 } from "./player-peak";
@@ -271,5 +272,84 @@ describe("share cards and Peak rankings", () => {
     expect(cardOrder).toEqual(rankingOrder);
     expect(rankingOrder).toEqual(["Scorer", "All-Star", "Role Player"]);
     expect(sources.find((source) => source.name === "Rookie")?.rank).toBeNull();
+  });
+});
+
+// Wilt Chamberlain's 1961-62 (PHW) and 1962-63 (SFW) totals. Steals, blocks and threes
+// weren't tracked yet.
+const wiltTotals = [
+  { season: "1961-62", games: 80, ppg: 50.4, fgPercent: 50.6, ftPercent: 61.3, minutes: 3882, pts: 4029, reb: 2052, ast: 192, fgm: 1597, fga: 3159, ftm: 835, fta: 1363 },
+  { season: "1962-63", games: 80, ppg: 44.8, fgPercent: 52.8, ftPercent: 59.3, minutes: 3806, pts: 3586, reb: 1946, ast: 275, fgm: 1463, fga: 2770, ftm: 660, fta: 1113 },
+].map((row) => ({
+  ...row,
+  team: "PHW",
+  rpg: null,
+  apg: null,
+  spg: null,
+  bpg: null,
+  threePercent: null,
+  stl: null,
+  blk: null,
+  fg3m: null,
+  fg3a: null,
+}));
+
+describe("two-season peak from totals", () => {
+  it("divides totals by games and made by attempted", () => {
+    const [first, second] = consolidateSeasons(wiltTotals);
+    const peak = combinePeakSeasons(first, second);
+
+    expect(peak).toMatchObject({
+      games: 160,
+      ppg: 47.6, // 7615 / 160
+      rpg: 25, // 3998 / 160 = 24.99
+      apg: 2.9, // 467 / 160
+      // 3060 / 5929 = 51.6%; averaging the seasons' 50.6% and 52.8% would give 51.7%.
+      fgPercent: 51.6,
+      ftPercent: 60.4, // 1495 / 2476
+      minutesPerGame: 48.1, // 7688 / 160 = 48.05, half up
+    });
+  });
+
+  it("keeps stats that weren't tracked yet null", () => {
+    const [first, second] = consolidateSeasons(wiltTotals);
+    const peak = combinePeakSeasons(first, second);
+
+    expect([peak.spg, peak.bpg, peak.threePercent, peak.threeAttemptsPerGame]).toEqual([
+      null,
+      null,
+      null,
+      null,
+    ]);
+  });
+
+  it("counts a stat only over the seasons that tracked it", () => {
+    // 1973-74 tracked steals and blocks, 1972-73 didn't: per game over 1973-74 only.
+    const [first, second] = consolidateSeasons([
+      { season: "1972-73", team: "LAL", games: 82, pts: 2000, reb: 500, ast: 400, fgm: 800, fga: 1700, ftm: 400, fta: 500, stl: null, blk: null },
+      { season: "1973-74", team: "LAL", games: 80, pts: 1900, reb: 480, ast: 420, fgm: 760, fga: 1650, ftm: 380, fta: 470, stl: 120, blk: 40 },
+    ]);
+    const peak = combinePeakSeasons(first, second);
+
+    expect(peak.spg).toBe(1.5); // 120 / 80
+    expect(peak.bpg).toBe(0.5); // 40 / 80
+    expect(peak.ppg).toBe(24.1); // 3900 / 162
+  });
+
+  it("falls back to games-weighted averages for rows without totals", () => {
+    const [first, second] = consolidateSeasons([
+      { ...wiltTotals[0], pts: null },
+      wiltTotals[1],
+    ]);
+
+    expect(combinePeakSeasons(first, second).fgPercent).toBe(51.7);
+  });
+
+  it("rounds halves up like the pipeline", () => {
+    expect(roundStat(25.35)).toBe(25.4);
+    expect(roundStat(1.15)).toBe(1.2);
+    expect(roundStat(0.05)).toBe(0.1);
+    expect(roundStat(24.9875)).toBe(25);
+    expect(roundStat(30)).toBe(30);
   });
 });

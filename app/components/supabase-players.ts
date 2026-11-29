@@ -18,17 +18,17 @@ export type SupabasePlayerRow = {
   position: string;
   jersey_number: number;
   ppg: number;
-  rpg: number;
+  rpg: number | null;
   apg: number;
   fg_percent: number;
-  three_percent: number;
+  three_percent: number | null;
   ft_percent: number;
   defense_rating: number;
   star_power: number;
   stats_source: string;
   updated_at: string;
-  spg: number;
-  bpg: number;
+  spg: number | null;
+  bpg: number | null;
   height_inches: number | null;
   weight_pounds: number | null;
   from_year: number | null;
@@ -221,15 +221,16 @@ export function mapSupabasePlayerToPlayer(
     statProfiles,
     rosterStatus: roster?.rosterStatus ?? null,
     rosterStatusImportedAt: roster?.rosterStatusImportedAt ?? null,
+    // Stats the NBA didn't track for any of the player's seasons stay null ("—").
     stats: {
       games: row.games ?? 0,
       ppg: toNumber(row.ppg),
-      rpg: toNumber(row.rpg),
+      rpg: toNullableNumber(row.rpg),
       apg: toNumber(row.apg),
-      spg: toNumber(row.spg),
-      bpg: toNumber(row.bpg),
+      spg: toNullableNumber(row.spg),
+      bpg: toNullableNumber(row.bpg),
       fgPercent: toNumber(row.fg_percent),
-      threePercent: toNumber(row.three_percent),
+      threePercent: toNullableNumber(row.three_percent),
       ftPercent: toNumber(row.ft_percent),
     },
   };
@@ -531,10 +532,29 @@ type SupabaseSeasonStatRow = {
   three_made_per_game: number | null;
   three_attempts_per_game: number | null;
   free_throw_attempts_per_game: number | null;
-};
+} & Record<SeasonTotalColumn, number | null>;
+
+// Season totals (scripts/player-season-totals.sql); the two-season peak combines them.
+const SEASON_TOTAL_COLUMNS = [
+  "minutes",
+  "pts",
+  "reb",
+  "ast",
+  "stl",
+  "blk",
+  "fgm",
+  "fga",
+  "fg3m",
+  "fg3a",
+  "ftm",
+  "fta",
+] as const;
+
+type SeasonTotalColumn = (typeof SEASON_TOTAL_COLUMNS)[number];
 
 const SEASON_STAT_COLUMNS =
-  "id, player_id, season, team, games, minutes_per_game, ppg, rpg, apg, spg, bpg, fg_percent, three_percent, ft_percent, three_made_per_game, three_attempts_per_game, free_throw_attempts_per_game";
+  "id, player_id, season, team, games, minutes_per_game, ppg, rpg, apg, spg, bpg, fg_percent, three_percent, ft_percent, three_made_per_game, three_attempts_per_game, free_throw_attempts_per_game, " +
+  SEASON_TOTAL_COLUMNS.join(", ");
 const SUPABASE_ROW_LIMIT = 1000;
 
 function toSeasonStatRow(row: SupabaseSeasonStatRow): SeasonStatRow {
@@ -554,6 +574,9 @@ function toSeasonStatRow(row: SupabaseSeasonStatRow): SeasonStatRow {
     threeMadePerGame: toNullableNumber(row.three_made_per_game),
     threeAttemptsPerGame: toNullableNumber(row.three_attempts_per_game),
     freeThrowAttemptsPerGame: toNullableNumber(row.free_throw_attempts_per_game),
+    ...Object.fromEntries(
+      SEASON_TOTAL_COLUMNS.map((column) => [column, toNullableNumber(row[column])]),
+    ),
   };
 }
 
@@ -585,7 +608,7 @@ export async function getAllSeasonStatRowsByPlayerId() {
         throw new Error(error.message);
       }
 
-      return (data ?? []) as SupabaseSeasonStatRow[];
+      return (data ?? []) as unknown as SupabaseSeasonStatRow[];
     }),
   );
   const rowsByPlayerId = new Map<number, SeasonStatRow[]>();
@@ -712,7 +735,7 @@ export async function getSeasonStatRowsForPlayer(playerId: number) {
     throw new Error(error.message);
   }
 
-  return ((data ?? []) as SupabaseSeasonStatRow[]).map(toSeasonStatRow);
+  return ((data ?? []) as unknown as SupabaseSeasonStatRow[]).map(toSeasonStatRow);
 }
 
 // The newest season in player_season_stats (labels like "2026-27" sort by year).

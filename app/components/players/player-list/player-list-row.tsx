@@ -8,27 +8,12 @@ import { getPlayerHeadshot } from "../../player-images";
 import { getPlayerRating } from "../../player-ratings";
 import type { PlayerRatingCategory } from "../../player-ratings";
 import PlayerImage from "../../player-image";
-
-function getActivePlayerStats(
-  player: Player,
-  selectedSkill: PlayerRatingCategory,
-) {
-  if (selectedSkill === "peakOverall") {
-    return (
-      player.statProfiles?.peak ?? player.statProfiles?.career ?? player.stats
-    );
-  }
-
-  if (selectedSkill === "currentOverall") {
-    return (
-      player.statProfiles?.current ??
-      player.statProfiles?.career ??
-      player.stats
-    );
-  }
-
-  return player.statProfiles?.career ?? player.stats;
-}
+import {
+  getStatModeForRating,
+  getStatsByMode,
+  UNTRACKED_STAT,
+  UNTRACKED_STAT_LABEL,
+} from "../../../lib/player-stats";
 
 type PlayerListRowProps = {
   player: Player;
@@ -66,11 +51,10 @@ export function PlayerListRow({
               : selectedSkill === "defense"
                 ? "Defense"
                 : "Rating";
-  const activeStats = getActivePlayerStats(player, selectedSkill);
-  const selectedStatValue =
-    sortBy && sortBy !== "first-name" && sortBy !== "last-name"
-      ? activeStats[sortBy]
-      : null;
+  const activeStats = getStatsByMode(player, getStatModeForRating(selectedSkill));
+  const statSortKey =
+    sortBy && sortBy !== "first-name" && sortBy !== "last-name" ? sortBy : null;
+  const selectedStatValue = statSortKey ? activeStats[statSortKey] : null;
   const isPercentSort =
     sortBy === "fgPercent" ||
     sortBy === "threePercent" ||
@@ -138,10 +122,19 @@ export function PlayerListRow({
               #{player.jerseyNumber}
             </span>
 
-            {selectedStatValue !== null && (
+            {statSortKey && (
               <span className="shrink-0 rounded border border-[rgb(var(--court-accent-rgb)/0.3)] bg-[rgb(var(--court-accent-rgb)/0.1)] px-1.5 py-0.5 text-[10px] text-[var(--court-accent)]">
-                {selectedStatValue}
-                {isPercentSort ? "%" : ""}
+                {selectedStatValue === null ? (
+                  <>
+                    <span aria-hidden="true">{UNTRACKED_STAT}</span>
+                    <span className="sr-only">{UNTRACKED_STAT_LABEL}</span>
+                  </>
+                ) : (
+                  <>
+                    {selectedStatValue}
+                    {isPercentSort ? "%" : ""}
+                  </>
+                )}
               </span>
             )}
           </span>
