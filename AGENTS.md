@@ -119,6 +119,17 @@ Preserve:
 - When a change alters a cached value's data format or the formula behind it, bump that cache key in the same PR.
 - Never merge PRs. Open the PR, make sure CI and the Vercel preview pass, and stop. The user merges.
 
+## AI Search
+
+`POST /api/ai-search` (`app/lib/ai-search/`) lets Claude pick players with read-only tools over the public player data; results are slugs plus a one-sentence reason, and the UI shows stats from our data only.
+
+- The model is pinned once, in `AI_SEARCH_MODEL` (`app/lib/ai-search/search.ts`). Never change the model, the system prompt or the tools without re-running the eval, red-team queries included: `npx jiti scripts/eval-ai-search.ts` (calls the real API, not run in CI). Bump `AI_SEARCH_PROMPT_VERSION` with any such change: it's part of the answer cache key.
+- Tools read only public player data through `app/lib/ai-search/data.ts`. Never give them user tables, SQL, or a regex built from model input.
+- Render model text and the echoed query as plain React text only: no `dangerouslySetInnerHTML`, no markdown.
+- `ANTHROPIC_API_KEY` is server-only. Logs carry outcome, rounds, tokens and latency, never the query, the key, headers or SDK error bodies.
+- Kill switch, no deploy needed: in the Upstash console (or `redis-cli`) run `SET ai-search:enabled false` to turn AI search off and `DEL ai-search:enabled` to turn it back on. From a shell with the Upstash REST variables set: `curl -X POST "$UPSTASH_REDIS_REST_URL/set/ai-search:enabled/false" -H "Authorization: Bearer $UPSTASH_REDIS_REST_TOKEN"` (and `.../del/ai-search:enabled` to undo). If Redis is configured but unreachable, AI search is off.
+- Limits: 10 searches a minute and 50 a day per IP, 1,000 model calls a day site-wide.
+
 ## After Changes
 
 Always run:
