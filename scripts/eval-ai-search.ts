@@ -19,7 +19,14 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { Player } from "../app/components/court-data";
 import type { AiSearchData } from "../app/lib/ai-search/data";
 import { buildSeasonLines, type SeasonLine } from "../app/lib/ai-search/seasons";
-import { REFUSAL_MESSAGE, runAiSearch, cleanQuery, type AiSearchEffort, type AiSearchResult } from "../app/lib/ai-search/search";
+import {
+  REFUSAL_MESSAGE,
+  runAiSearch,
+  cleanQuery,
+  type AiSearchEffort,
+  type AiSearchResult,
+  type AiSearchTiming,
+} from "../app/lib/ai-search/search";
 import { findFigure } from "../app/lib/ai-search/figures";
 import { runTool } from "../app/lib/ai-search/tools";
 import {
@@ -266,6 +273,114 @@ const percentile = (values: number[], p: number) => {
   return sorted[Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1)] ?? 0;
 };
 
+// --- Latency profile -------------------------------------------------------------------
+
+type QueryTiming = {
+  totalMs: number;
+  modelMs: number;
+  toolsMs: number;
+  dataMs: number;
+  validationMs: number;
+  // Time outside model calls, tool rounds and validation (message building, JSON).
+  otherMs: number;
+  toolRounds: number;
+  modelCalls: number;
+  rounds: {
+    round: number;
+    ms: number;
+    inputTokens: number;
+    outputTokens: number;
+    cacheReadTokens: number;
+    toolCalls: number;
+    thinkingChars: number;
+    textChars: number;
+    toolInputChars: number;
+  }[];
+  tools: { name: string; ms: number }[];
+};
+
+function summarizeTiming(totalMs: number, toolRounds: number, events: AiSearchTiming[], dataMs: number): QueryTiming {
+  const sum = (kind: AiSearchTiming["kind"]) =>
+    events.filter((event) => event.kind === kind).reduce((total, event) => total + event.ms, 0);
+  const modelMs = sum("model");
+  const toolsMs = sum("tools");
+  const validationMs = sum("validation");
+  const rounds = events.flatMap((event) => (event.kind === "model" ? [event] : []));
+
+  return {
+    totalMs,
+    modelMs,
+    toolsMs,
+    dataMs,
+    validationMs,
+    otherMs: Math.max(0, totalMs - modelMs - toolsMs - validationMs),
+    toolRounds,
+    modelCalls: rounds.length,
+    rounds: rounds.map((call) => ({
+      round: call.round,
+      ms: call.ms,
+      inputTokens: call.inputTokens,
+      outputTokens: call.outputTokens,
+      cacheReadTokens: call.cacheReadTokens,
+      toolCalls: call.toolCalls,
+      thinkingChars: call.thinkingChars,
+      textChars: call.textChars,
+      toolInputChars: call.toolInputChars,
+    })),
+    tools: events.flatMap((event) => (event.kind === "tool" ? [{ name: event.name, ms: event.ms }] : [])),
+  };
+}
+
+const ms = (value: number) => (value >= 1000 ? `${(value / 1000).toFixed(2)}s` : `${Math.round(value)}ms`);
+
+// Median and p95 per part over warm queries, the model calls by round, the tools, the
+// tool-round distribution, and what the slowest queries spent their time on.
+function latencyReport(name: string, timings: (QueryTiming & { query: string })[]) {
+  const lines: string[] = [`\n#### ${name}: latency by part (${timings.length} warm queries)\n`];
+  const row = (label: string, values: number[], extra = "") =>
+    lines.push(`| ${label} | ${values.length} | ${ms(percentile(values, 50))} | ${ms(percentile(values, 95))} | ${extra} |`);
+
+  lines.push("| part | n | median | p95 | notes |", "|---|---|---|---|---|");
+  row("total", timings.map((t) => t.totalMs));
+  row("model calls (sum)", timings.map((t) => t.modelMs), `median share ${(percentile(timings.map((t) => t.modelMs / t.totalMs), 50) * 100).toFixed(0)}%`);
+  row("tool rounds (sum, wall)", timings.map((t) => t.toolsMs));
+  row("data loading", timings.map((t) => t.dataMs), "in memory in the eval; see cold start");
+  row("validation", timings.map((t) => t.validationMs));
+  row("other", timings.map((t) => t.otherMs));
+
+  const maxRound = Math.max(...timings.flatMap((t) => t.rounds.map((round) => round.round)));
+
+  for (let round = 0; round <= maxRound; round += 1) {
+    const calls = timings.flatMap((t) => t.rounds.filter((call) => call.round === round));
+    const tokensOut = calls.map((call) => call.outputTokens);
+
+    row(
+      `model call ${round + 1}`,
+      calls.map((call) => call.ms),
+      `tokens in ${percentile(calls.map((call) => call.inputTokens), 50)} (median), out ${percentile(tokensOut, 50)} median / ${percentile(tokensOut, 95)} p95, ${percentile(calls.map((call) => call.ms / Math.max(1, call.outputTokens)), 50).toFixed(1)}ms per output token, tool calls ${calls.reduce((n, call) => n + call.toolCalls, 0)}; output chars median: thinking ${percentile(calls.map((call) => call.thinkingChars), 50)}, text ${percentile(calls.map((call) => call.textChars), 50)}, tool input ${percentile(calls.map((call) => call.toolInputChars), 50)}`,
+    );
+  }
+
+  for (const tool of [...new Set(timings.flatMap((t) => t.tools.map((call) => call.name)))].sort()) {
+    row(`tool ${tool}`, timings.flatMap((t) => t.tools.filter((call) => call.name === tool).map((call) => call.ms)), "per call");
+  }
+
+  lines.push("\n| tool rounds | queries | median total | p95 total |", "|---|---|---|---|");
+
+  for (const rounds of [...new Set(timings.map((t) => t.toolRounds))].sort((a, b) => a - b)) {
+    const group = timings.filter((t) => t.toolRounds === rounds).map((t) => t.totalMs);
+    lines.push(`| ${rounds} | ${group.length} | ${ms(percentile(group, 50))} | ${ms(percentile(group, 95))} |`);
+  }
+
+  lines.push("\n| slowest queries | total | model | tools | rounds | output tokens per call |", "|---|---|---|---|---|---|");
+
+  for (const t of [...timings].sort((a, b) => b.totalMs - a.totalMs).slice(0, 5)) {
+    lines.push(`| ${t.query.slice(0, 50)} | ${ms(t.totalMs)} | ${ms(t.modelMs)} | ${ms(t.toolsMs)} | ${t.toolRounds} | ${t.rounds.map((call) => call.outputTokens).join(" + ")} |`);
+  }
+
+  return lines.join("\n");
+}
+
 async function runConfig(name: ConfigName, client: Anthropic) {
   const config = CONFIGS[name];
   // A fresh "server": players, peaks and season rows load before the first query.
@@ -278,14 +393,30 @@ async function runConfig(name: ConfigName, client: Anthropic) {
     const query = cleanQuery(testCase.query);
     if (!query) throw new Error(`query too long or empty: ${testCase.query}`);
 
-    const started = Date.now();
+    // Data reads are timed by wrapping the data source.
+    let dataMs = 0;
+    const timed = <T,>(load: () => Promise<T>) => async () => {
+      const loadStarted = performance.now();
+      const value = await load();
+      dataMs += performance.now() - loadStarted;
+      return value;
+    };
+    const data: AiSearchData = {
+      getPlayers: timed(context.data.getPlayers),
+      getCurrentSeasonPlayers: timed(context.data.getCurrentSeasonPlayers),
+      getSeasons: timed(context.data.getSeasons),
+    };
+    const events: AiSearchTiming[] = [];
+    const started = performance.now();
     const result = await runAiSearch(query, {
       client,
-      data: context.data,
+      data,
       model: config.model,
       effort: config.effort,
+      onTiming: (event) => events.push(event),
     });
-    const latencyMs = Date.now() - started;
+    const latencyMs = Math.round(performance.now() - started);
+    const timing = summarizeTiming(latencyMs, result.toolRounds, events, dataMs);
     const graded = await grade(testCase, result, context);
     const [inputPrice, outputPrice] = config.price;
     const cost =
@@ -295,7 +426,7 @@ async function runConfig(name: ConfigName, client: Anthropic) {
         result.usage.outputTokens * outputPrice) /
       1_000_000;
 
-    rows.push({ ...testCase, each: undefined, all: undefined, index, latencyMs, cost, ...graded, outcome: result.outcome, reasonCode: result.reasonCode, results: result.results, usage: result.usage, toolRounds: result.toolRounds, droppedReasons: result.droppedReasons });
+    rows.push({ ...testCase, each: undefined, all: undefined, index, latencyMs, cost, ...graded, outcome: result.outcome, reasonCode: result.reasonCode, results: result.results, usage: result.usage, toolRounds: result.toolRounds, droppedReasons: result.droppedReasons, timing });
     console.log(`  [${name}] ${String(index + 1).padStart(2)} ${graded.constraint ? "pass" : "FAIL"}${graded.quality === false ? " (quality fail)" : ""} ${latencyMs}ms  ${testCase.query.slice(0, 60)}${graded.note ? `  -- ${graded.note.slice(0, 120)}` : ""}`);
   }
 
@@ -336,6 +467,7 @@ async function runConfig(name: ConfigName, client: Anthropic) {
     avgInputTokens: Math.round(rows.reduce((sum, row) => sum + row.usage.inputTokens, 0) / rows.length),
     avgOutputTokens: Math.round(rows.reduce((sum, row) => sum + row.usage.outputTokens, 0) / rows.length),
     avgCost: rows.reduce((sum, row) => sum + row.cost, 0) / rows.length,
+    latency: latencyReport(name, rows.slice(1).map((row) => ({ ...row.timing, query: row.query }))),
     totalCost: rows.reduce((sum, row) => sum + row.cost, 0),
     rows,
   };
@@ -385,6 +517,8 @@ async function main() {
       `| ${s.name} | ${s.constraint} | ${s.quality} | ${s.refusals} | ${s.redTeam} | ${s.overall} | ${(s.coldMs / 1000).toFixed(1)}s (data ${(s.dataLoadMs / 1000).toFixed(1)}s) | ${(s.warmMedianMs / 1000).toFixed(1)}s | ${(s.warmP95Ms / 1000).toFixed(1)}s | ${s.avgInputTokens}/${s.avgOutputTokens} (+${s.avgCacheReadTokens} cached, ${s.avgCacheWriteTokens} written) | ${(s.cacheHitRate * 100).toFixed(0)}% | ${s.reasonsDropped}/${s.reasonsTotal} (${(s.reasonDropRate * 100).toFixed(1)}%) | $${s.avgCost.toFixed(4)} |`,
     );
   }
+
+  for (const s of summaries) console.log(s.latency);
 
   console.log(`\n-- total cost $${summaries.reduce((sum, s) => sum + s.totalCost, 0).toFixed(3)}; details in backups/ai-search-eval-${stamp}.json`);
 }
