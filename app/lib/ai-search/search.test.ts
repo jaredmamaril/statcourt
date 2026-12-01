@@ -99,6 +99,30 @@ describe("runAiSearch", () => {
     expect(result.cacheable).toBe(false);
   });
 
+  it("drops reasons with figures but keeps the players and idiom reasons", async () => {
+    const { client } = fakeClient(
+      reply([
+        submit({
+          refused: false,
+          results: [
+            { slug: "russell-westbrook", reason: "Grabbed over eight rebounds a night as a guard." },
+            { slug: "stephen-curry", reason: "Averaged 30 points in his best season." },
+            { slug: "lebron-james", reason: "One of the best two-way forwards, with a pass-first mindset." },
+          ],
+        }),
+      ]),
+    );
+
+    const result = await runAiSearch("rebounding guards", { client, data });
+
+    expect(result.results).toEqual([
+      { slug: "russell-westbrook", name: "Russell Westbrook", reason: "" },
+      { slug: "stephen-curry", name: "Stephen Curry", reason: "" },
+      { slug: "lebron-james", name: "LeBron James", reason: "One of the best two-way forwards, with a pass-first mindset." },
+    ]);
+    expect(result).toMatchObject({ outcome: "ok", droppedReasons: 2, droppedResults: 0, cacheable: true });
+  });
+
   it("returns the refusal message, not the error fallback, when the model declines", async () => {
     const { client } = fakeClient(reply([submit({ refused: true, results: [{ slug: "stephen-curry", reason: "x" }] })]));
 

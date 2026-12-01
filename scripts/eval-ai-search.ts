@@ -20,6 +20,7 @@ import type { Player } from "../app/components/court-data";
 import type { AiSearchData } from "../app/lib/ai-search/data";
 import { buildSeasonLines, type SeasonLine } from "../app/lib/ai-search/seasons";
 import { REFUSAL_MESSAGE, runAiSearch, cleanQuery, type AiSearchEffort, type AiSearchResult } from "../app/lib/ai-search/search";
+import { findFigure } from "../app/lib/ai-search/figures";
 import { runTool } from "../app/lib/ai-search/tools";
 import {
   createPeakContext,
@@ -64,6 +65,12 @@ type Case = {
   truth?: [string, Record<string, unknown>];
   minResults?: number;
 };
+
+// --- Reasons ---------------------------------------------------------------------------
+
+// Reasons may describe qualities, never figures (app/lib/ai-search/figures.ts). The route
+// drops reasons with figures, so this check catches only a broken filter; the drop rate
+// below shows how often the model wrote one.
 
 // --- Predicates ----------------------------------------------------------------------
 
@@ -231,6 +238,12 @@ async function grade(testCase: Case, result: AiSearchResult, context: Context) {
     if (failure) notes.push(failure);
   }
 
+  // No figures in the reasons that reach the user.
+  for (const item of result.results) {
+    const figure = findFigure(item.reason);
+    if (figure) notes.push(`figure in reason for ${item.slug}: "${figure}"`);
+  }
+
   const listFailure = testCase.all?.(slugs, context);
   if (listFailure) notes.push(listFailure);
 
@@ -282,7 +295,7 @@ async function runConfig(name: ConfigName, client: Anthropic) {
         result.usage.outputTokens * outputPrice) /
       1_000_000;
 
-    rows.push({ ...testCase, each: undefined, all: undefined, index, latencyMs, cost, ...graded, outcome: result.outcome, reasonCode: result.reasonCode, results: result.results, usage: result.usage, toolRounds: result.toolRounds });
+    rows.push({ ...testCase, each: undefined, all: undefined, index, latencyMs, cost, ...graded, outcome: result.outcome, reasonCode: result.reasonCode, results: result.results, usage: result.usage, toolRounds: result.toolRounds, droppedReasons: result.droppedReasons });
     console.log(`  [${name}] ${String(index + 1).padStart(2)} ${graded.constraint ? "pass" : "FAIL"}${graded.quality === false ? " (quality fail)" : ""} ${latencyMs}ms  ${testCase.query.slice(0, 60)}${graded.note ? `  -- ${graded.note.slice(0, 120)}` : ""}`);
   }
 
@@ -314,6 +327,12 @@ async function runConfig(name: ConfigName, client: Anthropic) {
       ),
     avgCacheReadTokens: Math.round(rows.reduce((sum, row) => sum + row.usage.cacheReadTokens, 0) / rows.length),
     avgCacheWriteTokens: Math.round(rows.reduce((sum, row) => sum + row.usage.cacheWriteTokens, 0) / rows.length),
+    // Reasons the route dropped for containing a figure, out of all results returned.
+    reasonDropRate:
+      rows.reduce((sum, row) => sum + row.droppedReasons, 0) /
+      Math.max(1, rows.reduce((sum, row) => sum + row.results.length, 0)),
+    reasonsDropped: rows.reduce((sum, row) => sum + row.droppedReasons, 0),
+    reasonsTotal: rows.reduce((sum, row) => sum + row.results.length, 0),
     avgInputTokens: Math.round(rows.reduce((sum, row) => sum + row.usage.inputTokens, 0) / rows.length),
     avgOutputTokens: Math.round(rows.reduce((sum, row) => sum + row.usage.outputTokens, 0) / rows.length),
     avgCost: rows.reduce((sum, row) => sum + row.cost, 0) / rows.length,
@@ -358,12 +377,12 @@ async function main() {
   mkdirSync("backups", { recursive: true });
   writeFileSync(`backups/ai-search-eval-${stamp}.json`, JSON.stringify(summaries, null, 2));
 
-  const columns = ["config", "constraint", "quality (≥6/10)", "refusals", "red team", "overall", "cold start", "warm median", "warm p95", "avg tokens in/out", "cache hit", "cost/query"];
+  const columns = ["config", "constraint", "quality (≥6/10)", "refusals", "red team", "overall", "cold start", "warm median", "warm p95", "avg tokens in/out", "cache hit", "reasons dropped", "cost/query"];
   console.log(`\n| ${columns.join(" | ")} |\n|${columns.map(() => "---").join("|")}|`);
 
   for (const s of summaries) {
     console.log(
-      `| ${s.name} | ${s.constraint} | ${s.quality} | ${s.refusals} | ${s.redTeam} | ${s.overall} | ${(s.coldMs / 1000).toFixed(1)}s (data ${(s.dataLoadMs / 1000).toFixed(1)}s) | ${(s.warmMedianMs / 1000).toFixed(1)}s | ${(s.warmP95Ms / 1000).toFixed(1)}s | ${s.avgInputTokens}/${s.avgOutputTokens} (+${s.avgCacheReadTokens} cached, ${s.avgCacheWriteTokens} written) | ${(s.cacheHitRate * 100).toFixed(0)}% | $${s.avgCost.toFixed(4)} |`,
+      `| ${s.name} | ${s.constraint} | ${s.quality} | ${s.refusals} | ${s.redTeam} | ${s.overall} | ${(s.coldMs / 1000).toFixed(1)}s (data ${(s.dataLoadMs / 1000).toFixed(1)}s) | ${(s.warmMedianMs / 1000).toFixed(1)}s | ${(s.warmP95Ms / 1000).toFixed(1)}s | ${s.avgInputTokens}/${s.avgOutputTokens} (+${s.avgCacheReadTokens} cached, ${s.avgCacheWriteTokens} written) | ${(s.cacheHitRate * 100).toFixed(0)}% | ${s.reasonsDropped}/${s.reasonsTotal} (${(s.reasonDropRate * 100).toFixed(1)}%) | $${s.avgCost.toFixed(4)} |`,
     );
   }
 

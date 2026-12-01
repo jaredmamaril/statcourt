@@ -92,7 +92,9 @@ export function AiSearchResults({ query, results, players, onResultClick }: AiSe
                 </dl>
               )}
 
-              <p className="mt-2 text-[11px] leading-snug text-white/70 sm:text-xs">{result.reason}</p>
+              {result.reason && (
+                <p className="mt-2 text-[11px] leading-snug text-white/70 sm:text-xs">{result.reason}</p>
+              )}
             </li>
           );
         })}

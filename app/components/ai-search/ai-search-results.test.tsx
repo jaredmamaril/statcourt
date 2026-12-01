@@ -70,6 +70,17 @@ describe("AiSearchResults", () => {
     expect(onResultClick).toHaveBeenCalledWith(1, "mike-james-2229");
   });
 
+  it("shows our stats without a reason line when the reason was dropped", () => {
+    render(
+      <AiSearchResults query="guards" players={fixturePlayers} results={[{ slug: "stephen-curry", name: "Stephen Curry", reason: "" }]} />,
+    );
+
+    const card = screen.getByRole("listitem");
+
+    expect(within(card).getByText("24.7")).toBeInTheDocument();
+    expect(card.querySelectorAll("p.leading-snug")).toHaveLength(0);
+  });
+
   it("shows the name and reason before player data loads", () => {
     render(
       <AiSearchResults query="guards" players={null} results={[{ slug: "stephen-curry", name: "Stephen Curry", reason: "Shooter." }]} />,

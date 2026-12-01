@@ -232,6 +232,26 @@ describe("POST /api/ai-search", () => {
     expect(create).toHaveBeenCalledTimes(1);
   });
 
+  it("drops reasons with figures and logs how many, without the text", async () => {
+    create.mockResolvedValueOnce(
+      answer([
+        { slug: "stephen-curry", reason: "Made over five threes per game at his peak." },
+        { slug: "lebron-james", reason: "A two-way forward and one of the greatest ever." },
+      ]),
+    );
+
+    const body = await (await search("best players")).json();
+
+    expect(body.results).toEqual([
+      { slug: "stephen-curry", name: "Stephen Curry", reason: "" },
+      { slug: "lebron-james", name: "LeBron James", reason: "A two-way forward and one of the greatest ever." },
+    ]);
+
+    const line = logs.find((entry) => entry.includes('"outcome":"ok"'));
+    expect(JSON.parse(line ?? "{}")).toMatchObject({ reasonsDropped: 1 });
+    expect(logs.join("\n")).not.toContain("five threes");
+  });
+
   it("never logs the API key, the query, headers or raw SDK error bodies", async () => {
     const sdkError = Object.assign(new Error(`401 {"error":"invalid x-api-key ${API_KEY}"}`), {
       headers: { "x-api-key": API_KEY },
