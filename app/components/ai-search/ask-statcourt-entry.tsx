@@ -1,37 +1,37 @@
 "use client";
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { ASK_STATCOURT_HREF, requestAskFocus } from "./open-ask";
+import type { AiSearchSurface } from "../../lib/analytics";
+import { useAskPanel } from "./ask-panel-context";
 
-type AskStatCourtLinkProps = {
+type AskStatCourtButtonProps = {
   className: string;
   children: ReactNode;
+  entry: AiSearchSurface;
   ariaLabel?: string;
-  onNavigate?: () => void;
+  // Text to hand over (the /players search bar); it's put in the input, not submitted.
+  query?: string;
+  onOpen?: () => void;
 };
 
-// Opens Ask StatCourt: on /players it focuses the box in place; elsewhere it links there.
-export function AskStatCourtLink({ className, children, ariaLabel, onNavigate }: AskStatCourtLinkProps) {
-  const pathname = usePathname();
+// A ✦ button that opens the Ask StatCourt panel. Focus comes back here when it closes.
+export function AskStatCourtButton({ className, children, entry, ariaLabel, query, onOpen }: AskStatCourtButtonProps) {
+  const { open, isOpen } = useAskPanel();
 
   return (
-    <Link
-      href={ASK_STATCOURT_HREF}
+    <button
+      type="button"
       aria-label={ariaLabel}
       title={ariaLabel}
+      aria-haspopup="dialog"
+      aria-expanded={isOpen}
       onClick={(event) => {
-        onNavigate?.();
-
-        if (pathname === "/players") {
-          event.preventDefault();
-          requestAskFocus();
-        }
+        onOpen?.();
+        open(entry, { query, opener: event.currentTarget });
       }}
       className={className}
     >
       {children}
-    </Link>
+    </button>
   );
 }

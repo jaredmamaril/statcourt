@@ -58,9 +58,12 @@ export type AnalyticsEvents = {
     latency_bucket: "<2s" | "2-5s" | "5-10s" | ">10s";
   };
   ai_search_result_clicked: { surface: AiSearchSurface; rank: number; slug: string };
+  // The panel opened; prefilled means text came from the /players search (never sent).
+  ai_search_panel_opened: { entry: AiSearchSurface; prefilled: boolean };
 };
 
-export type AiSearchSurface = "home" | "players";
+// Which ✦ opened the Ask StatCourt panel.
+export type AiSearchSurface = "header" | "player_search" | "home_hero";
 
 export type AiSearchAnalyticsOutcome =
   | "ok"

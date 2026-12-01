@@ -6,6 +6,8 @@ import { Analytics } from "@vercel/analytics/next";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import "./globals.css";
 import Navbar from "./components/navbar";
+import { AskStatCourtPanel } from "./components/ai-search/ask-panel";
+import { AskPanelProvider } from "./components/ai-search/ask-panel-context";
 import { GlobalFooter } from "./components/global-footer";
 import { ReducedMotionSync } from "./components/settings/reduced-motion-sync";
 import { AnalyticsProvider } from "./components/analytics/analytics-provider";
@@ -102,16 +104,19 @@ export default function RootLayout({
         {/* Future: consider implementing a theme provider to allow users to switch between light and dark modes, and to manage other global styles or settings across the app */}
         <ThemeSync />
         <ReducedMotionSync />
-        <Navbar />
-        <script
-          id="statcourt-json-ld"
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{
-            __html: JSON.stringify(statCourtJsonLd),
-          }}
-        />
-        {children}
-        <GlobalFooter />
+        <AskPanelProvider>
+          <Navbar />
+          <script
+            id="statcourt-json-ld"
+            type="application/ld+json"
+            dangerouslySetInnerHTML={{
+              __html: JSON.stringify(statCourtJsonLd),
+            }}
+          />
+          {children}
+          <GlobalFooter />
+          <AskStatCourtPanel />
+        </AskPanelProvider>
         <Analytics />
         <SpeedInsights />
         <AnalyticsProvider />
