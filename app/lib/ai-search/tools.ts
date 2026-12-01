@@ -214,6 +214,14 @@ const statLimitSchema = {
   additionalProperties: false,
 } as const;
 
+// Lets the model say one call already answers the search: the server then shows its
+// results directly (app/lib/ai-search/fast-path.ts) without a second model call.
+const finalSchema = {
+  type: "boolean",
+  description:
+    "true when these results, in this order, answer the search as asked: every filter and limit is in these arguments. They're shown directly, without your review. Omit when the results need your judgment.",
+} as const;
+
 const modeSchema = {
   type: "string",
   enum: MODES,
@@ -242,6 +250,7 @@ export const AI_SEARCH_TOOLS: Anthropic.Tool[] = [
           description: "Highest first. overall = the mode's overall rating.",
         },
         limit: { type: "integer", description: `1-${MAX_RESULTS_PER_TOOL}, default 15.` },
+        final: finalSchema,
       },
       additionalProperties: false,
     },
@@ -266,7 +275,9 @@ export const AI_SEARCH_TOOLS: Anthropic.Tool[] = [
         category: { type: "string", enum: RATING_CATEGORIES },
         mode: modeSchema,
         position: { type: "string", enum: POSITIONS },
+        minGames: { type: "integer", description: "Minimum games in the chosen mode (career total, peak or this season)." },
         limit: { type: "integer", description: `1-${MAX_RESULTS_PER_TOOL}, default 15.` },
+        final: finalSchema,
       },
       required: ["category"],
       additionalProperties: false,
@@ -335,7 +346,7 @@ export const AI_SEARCH_TOOLS: Anthropic.Tool[] = [
 
 export const SUBMIT_TOOL = "submit_results";
 
-async function searchPlayers(data: AiSearchData, input: unknown) {
+export async function searchPlayers(data: AiSearchData, input: unknown) {
   const args = asObject(input);
   const mode = optionalEnum(args, "mode", MODES) ?? "career";
   const position = optionalEnum(args, "position", POSITIONS);
@@ -429,7 +440,7 @@ async function getPlayer(data: AiSearchData, input: unknown) {
   };
 }
 
-async function getRankings(data: AiSearchData, input: unknown) {
+export async function getRankings(data: AiSearchData, input: unknown) {
   const args = asObject(input);
   const category = optionalEnum(args, "category", RATING_CATEGORIES);
 
@@ -437,10 +448,13 @@ async function getRankings(data: AiSearchData, input: unknown) {
 
   const mode = optionalEnum(args, "mode", MODES) ?? "career";
   const position = optionalEnum(args, "position", POSITIONS);
+  const minGames = optionalInteger(args, "minGames", 0, 2000) ?? 0;
   const limit = optionalInteger(args, "limit", 1, MAX_RESULTS_PER_TOOL) ?? 15;
   const slugger = createSlugger(await data.getPlayers());
   const pool = (await getModePool(data, mode)).filter(
-    (player) => !position || player.position === (position as Position),
+    (player) =>
+      (!position || player.position === (position as Position)) &&
+      (getStatsByMode(player, mode).games ?? 0) >= minGames,
   );
   const ratingCategory = toCategory(category, mode);
 
