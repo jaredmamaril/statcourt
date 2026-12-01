@@ -325,6 +325,17 @@ export function createIpRateLimitRules(
   return rules;
 }
 
+// One bucket shared by every client, reset at UTC midnight: a site-wide daily cap
+// (e.g. for a paid API), checked after the per-IP rules.
+export function createGlobalDailyRateLimitRule(namespace: string, limit: number) {
+  return {
+    id: `${namespace}:global:day`,
+    key: "all",
+    limit,
+    windowMs: getUtcDayResetMs(Date.now()),
+  } satisfies RateLimitRule;
+}
+
 export function createUserRateLimitRules(
   userId: string,
   namespace: string,

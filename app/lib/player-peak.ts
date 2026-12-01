@@ -339,6 +339,30 @@ export function combinePeakSeasons(
   };
 }
 
+// One season's stats, from its totals when it has them (otherwise its games-weighted
+// rows): the same rule as the peak, for one season.
+export function getSeasonStats(season: PlayerSeason) {
+  const stats = season.totals ? combineTotals([season]) : combineRows([season]);
+
+  return {
+    season: season.season,
+    startYear: season.startYear,
+    games: season.games,
+    minutesPerGame: stats.minutesPerGame ?? null,
+    ppg: stats.ppg ?? null,
+    rpg: stats.rpg ?? null,
+    apg: stats.apg ?? null,
+    spg: stats.spg ?? null,
+    bpg: stats.bpg ?? null,
+    fgPercent: stats.fgPercent ?? null,
+    threePercent: stats.threePercent ?? null,
+    ftPercent: stats.ftPercent ?? null,
+    threeMadePerGame: stats.threeMadePerGame ?? null,
+    threeAttemptsPerGame: stats.threeAttemptsPerGame ?? null,
+    freeThrowAttemptsPerGame: stats.freeThrowAttemptsPerGame ?? null,
+  };
+}
+
 function ratePeak(player: Player, peak: PlayerStatProfile) {
   return getPlayerRating(
     { ...player, statProfiles: { ...player.statProfiles, peak } },
