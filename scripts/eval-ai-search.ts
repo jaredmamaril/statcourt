@@ -245,8 +245,9 @@ async function grade(testCase: Case, result: AiSearchResult, context: Context) {
     if (failure) notes.push(failure);
   }
 
-  // No figures in the reasons that reach the user.
-  for (const item of result.results) {
+  // No figures in model-written reasons. Fast-path reasons are built on the server from
+  // our database, so real numbers are allowed there.
+  for (const item of result.path === "fast" ? [] : result.results) {
     const figure = findFigure(item.reason);
     if (figure) notes.push(`figure in reason for ${item.slug}: "${figure}"`);
   }
@@ -335,7 +336,7 @@ const ms = (value: number) => (value >= 1000 ? `${(value / 1000).toFixed(2)}s` :
 
 // Median and p95 per part over warm queries, the model calls by round, the tools, the
 // tool-round distribution, and what the slowest queries spent their time on.
-function latencyReport(name: string, timings: (QueryTiming & { query: string })[]) {
+function latencyReport(name: string, timings: (QueryTiming & { query: string; path: string })[]) {
   const lines: string[] = [`\n#### ${name}: latency by part (${timings.length} warm queries)\n`];
   const row = (label: string, values: number[], extra = "") =>
     lines.push(`| ${label} | ${values.length} | ${ms(percentile(values, 50))} | ${ms(percentile(values, 95))} | ${extra} |`);
@@ -363,6 +364,17 @@ function latencyReport(name: string, timings: (QueryTiming & { query: string })[
 
   for (const tool of [...new Set(timings.flatMap((t) => t.tools.map((call) => call.name)))].sort()) {
     row(`tool ${tool}`, timings.flatMap((t) => t.tools.filter((call) => call.name === tool).map((call) => call.ms)), "per call");
+  }
+
+  lines.push("\n| path | queries | median total | p95 total | model calls (median) |", "|---|---|---|---|---|");
+
+  for (const path of ["fast", "model", "refusal"]) {
+    const group = timings.filter((t) => t.path === path);
+    const totals = group.map((t) => t.totalMs);
+
+    if (group.length) {
+      lines.push(`| ${path} | ${group.length} | ${ms(percentile(totals, 50))} | ${ms(percentile(totals, 95))} | ${percentile(group.map((t) => t.modelCalls), 50)} |`);
+    }
   }
 
   lines.push("\n| tool rounds | queries | median total | p95 total |", "|---|---|---|---|");
@@ -426,7 +438,7 @@ async function runConfig(name: ConfigName, client: Anthropic) {
         result.usage.outputTokens * outputPrice) /
       1_000_000;
 
-    rows.push({ ...testCase, each: undefined, all: undefined, index, latencyMs, cost, ...graded, outcome: result.outcome, reasonCode: result.reasonCode, results: result.results, usage: result.usage, toolRounds: result.toolRounds, droppedReasons: result.droppedReasons, timing });
+    rows.push({ ...testCase, each: undefined, all: undefined, index, latencyMs, cost, ...graded, outcome: result.outcome, reasonCode: result.reasonCode, results: result.results, usage: result.usage, toolRounds: result.toolRounds, droppedReasons: result.droppedReasons, timing, path: result.outcome === "refused" ? "refusal" : result.path });
     console.log(`  [${name}] ${String(index + 1).padStart(2)} ${graded.constraint ? "pass" : "FAIL"}${graded.quality === false ? " (quality fail)" : ""} ${latencyMs}ms  ${testCase.query.slice(0, 60)}${graded.note ? `  -- ${graded.note.slice(0, 120)}` : ""}`);
   }
 
@@ -467,7 +479,7 @@ async function runConfig(name: ConfigName, client: Anthropic) {
     avgInputTokens: Math.round(rows.reduce((sum, row) => sum + row.usage.inputTokens, 0) / rows.length),
     avgOutputTokens: Math.round(rows.reduce((sum, row) => sum + row.usage.outputTokens, 0) / rows.length),
     avgCost: rows.reduce((sum, row) => sum + row.cost, 0) / rows.length,
-    latency: latencyReport(name, rows.slice(1).map((row) => ({ ...row.timing, query: row.query }))),
+    latency: latencyReport(name, rows.slice(1).map((row) => ({ ...row.timing, query: row.query, path: row.path }))),
     totalCost: rows.reduce((sum, row) => sum + row.cost, 0),
     rows,
   };

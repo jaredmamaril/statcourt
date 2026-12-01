@@ -121,8 +121,9 @@ Preserve:
 
 ## AI Search
 
-`POST /api/ai-search` (`app/lib/ai-search/`) lets Claude pick players with read-only tools over the public player data; results are slugs plus a one-sentence reason, and the UI shows stats from our data only.
+`POST /api/ai-search` (`app/lib/ai-search/`) lets Claude pick players with read-only tools over the public player data; results are slugs plus a short reason, and the UI shows stats from our data only.
 
+- Two paths: when the model's first call is one `search_players` or `get_rankings` call marked `final: true`, the server returns that tool's top results directly with reasons built from our data (`app/lib/ai-search/fast-path.ts`; numbers allowed). Queries with terms the arguments can't express ("like", "similar", "compare", "vs", "can shoot", "who can") always take the model path. Model-written reasons keep the figure rule (`app/lib/ai-search/figures.ts`).
 - The model is pinned once, in `AI_SEARCH_MODEL` (`app/lib/ai-search/search.ts`). Never change the model, the system prompt or the tools without re-running the eval, red-team queries included: `npx jiti scripts/eval-ai-search.ts` (calls the real API, not run in CI). Bump `AI_SEARCH_PROMPT_VERSION` with any such change: it's part of the answer cache key.
 - Tools read only public player data through `app/lib/ai-search/data.ts`. Never give them user tables, SQL, or a regex built from model input.
 - Render model text and the echoed query as plain React text only: no `dangerouslySetInnerHTML`, no markdown.

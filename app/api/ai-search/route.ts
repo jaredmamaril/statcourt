@@ -141,6 +141,7 @@ export async function POST(request: Request) {
     dropped: result.droppedResults,
     reasonsDropped: result.droppedReasons,
     toolRounds: result.toolRounds,
+    path: result.path,
     modelCalls: result.usage.modelCalls,
     inputTokens: result.usage.inputTokens,
     outputTokens: result.usage.outputTokens,
