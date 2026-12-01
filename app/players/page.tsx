@@ -24,6 +24,7 @@ import { SelectedPlayerCard } from "../components/players/player-card";
 import { PlayerList } from "../components/players/player-list";
 import { PlayerFilters } from "../components/players/player-filters";
 import { AskStatCourt } from "../components/ai-search/ask-statcourt";
+import { requestAskFocus } from "../components/ai-search/open-ask";
 import { PlayerPageControlsSkeleton } from "../components/players/player-page-skeletons";
 import {
   DatabaseSnapshot,
@@ -738,10 +739,11 @@ function Players() {
                 <PlayerPageHeader
                   playerSearch={playerSearch}
                   onPlayerSearchChange={setPlayerSearch}
+                  onAskStatCourt={() => requestAskFocus(playerSearch)}
                 >
                   {/* Narrower than the column so it clears the side panels on desktop. */}
                   <div className="mx-auto mb-3 w-full max-w-[40rem]">
-                    <AskStatCourt surface="players" players={players} />
+                    <AskStatCourt surface="players" players={players} focusTarget />
                   </div>
                 </PlayerPageHeader>
                 <PlayerFilters

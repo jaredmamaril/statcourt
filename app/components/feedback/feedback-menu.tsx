@@ -267,12 +267,14 @@ export function FeedbackMenu({ isSignedIn }: FeedbackMenuProps) {
         aria-expanded={isOpen}
         aria-controls={panelId}
         aria-haspopup="dialog"
+        aria-label="Feedback"
       >
         <MessageSquare
           className="h-3 w-3 transition group-hover:brightness-125 lg:h-3.5 lg:w-3.5"
           aria-hidden="true"
         />
-        <span className="hidden min-[420px]:inline">Feedback</span>
+        {/* Icon-only on phones: the header also holds Ask StatCourt, the menu and account. */}
+        <span className="hidden sm:inline">Feedback</span>
       </button>
 
       <div

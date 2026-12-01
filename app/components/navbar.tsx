@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "./supabase-client";
 import { FeedbackMenu } from "./feedback/feedback-menu";
+import { AskStatCourtLink } from "./ai-search/ask-statcourt-entry";
 import { useUserProfile } from "../lib/use-user-profile";
 import { resetStatCourtTheme } from "../lib/themes";
 import {
@@ -16,6 +17,7 @@ import {
   LogOut,
   Menu,
   Settings,
+  Sparkles,
   Trophy,
   User,
   UserCircle,
@@ -48,6 +50,11 @@ const navItems: NavItem[] = [
     color: "#22C55E",
   },
 ];
+
+// Ask StatCourt in the header: a ✦ icon on mobile and between lg and xl, the
+// "Ask StatCourt ✦" text button from xl. On mobile, Create Account is icon-only to fit.
+const headerIconButton =
+  "flex h-11 w-11 items-center justify-center rounded-md border border-[color:rgb(var(--court-accent-rgb)/0.45)] bg-[color:rgb(var(--court-accent-rgb)/0.1)] text-[var(--court-accent)] shadow-[0_0_14px_rgb(var(--court-accent-rgb)/0.18)] transition hover:border-[color:rgb(var(--court-accent-rgb)/0.8)] hover:bg-[color:rgb(var(--court-accent-rgb)/0.18)] hover:text-white";
 
 export default function Navbar() {
   // Path to desired page
@@ -161,11 +168,12 @@ export default function Navbar() {
               priority
               className="h-10 w-10 rounded-md lg:h-12 lg:w-12"
             />
-            <span className="hidden font-michroma text-xl font-bold text-[var(--court-accent)] min-[360px]:block lg:text-2xl">
+            {/* Hidden on the narrowest phones so the header icons fit. */}
+            <span className="hidden font-michroma text-lg font-bold text-[var(--court-accent)] min-[390px]:block min-[420px]:text-xl xl:text-2xl">
               statcourt
             </span>
           </Link>
-          <nav className="hidden items-center justify-center gap-6 lg:flex">
+          <nav className="hidden items-center justify-center gap-3 lg:flex xl:gap-6">
             {/* Navigation links */}
             {navItems.map((item) => {
               const isActive = pathname === item.href;
@@ -186,9 +194,33 @@ export default function Navbar() {
             })}
           </nav>
           <div className="flex items-center justify-end justify-self-end gap-2">
+            <AskStatCourtLink
+              onNavigate={() => {
+                setIsMobileMenuOpen(false);
+                setIsUserMenuOpen(false);
+              }}
+              className="hidden min-h-10 items-center gap-2 whitespace-nowrap rounded-md border border-[color:rgb(var(--court-accent-rgb)/0.45)] bg-[color:rgb(var(--court-accent-rgb)/0.08)] px-3 font-michroma text-[9px] uppercase tracking-wide text-[var(--court-accent)] shadow-[0_0_14px_rgb(var(--court-accent-rgb)/0.16)] transition hover:border-[color:rgb(var(--court-accent-rgb)/0.75)] hover:bg-[color:rgb(var(--court-accent-rgb)/0.14)] hover:text-white xl:inline-flex"
+            >
+              Ask StatCourt
+              <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
+            </AskStatCourtLink>
+
             {!isLoadingUser && !isLoadingProfile ? (
               <FeedbackMenu isSignedIn={Boolean(user)} />
             ) : null}
+
+            {/* The ✦ icon: on mobile, and between lg and xl, where the text button
+                doesn't fit beside the nav links. */}
+            <AskStatCourtLink
+              ariaLabel="Ask StatCourt"
+              onNavigate={() => {
+                setIsMobileMenuOpen(false);
+                setIsUserMenuOpen(false);
+              }}
+              className={`${headerIconButton} xl:hidden`}
+            >
+              <Sparkles aria-hidden="true" className="h-4 w-4" />
+            </AskStatCourtLink>
 
             <button
               ref={mobileMenuButtonRef}
@@ -300,10 +332,11 @@ export default function Navbar() {
             ) : (
               <Link
                 href="/signin?mode=signup"
-                className="
+                aria-label="Create account"
+                className="w-11 justify-center px-0 lg:w-auto lg:justify-start
                   group inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-md
                   border border-[color:rgb(var(--court-accent-rgb)/0.6)] bg-[color:color-mix(in_srgb,var(--court-panel)_80%,transparent)]
-                  px-2.5 py-2 font-michroma text-[7px] uppercase tracking-wide
+                  py-2 font-michroma text-[7px] uppercase tracking-wide
                   text-[var(--court-accent)] shadow-[0_0_18px_rgb(var(--court-accent-rgb)/0.22)]
                   transition duration-200
                   hover:border-[color:rgb(var(--court-accent-rgb)/0.8)] hover:bg-[color:rgb(var(--court-accent-rgb)/0.1)]
@@ -312,8 +345,13 @@ export default function Navbar() {
                   lg:gap-2 lg:px-3.5 lg:text-[9px]
                 "
               >
-                <User className="h-3 w-3 transition group-hover:brightness-125 lg:h-3.5 lg:w-3.5" />
-                Create account
+                <User
+                  aria-hidden="true"
+                  className="h-4 w-4 transition group-hover:brightness-125 lg:h-3.5 lg:w-3.5"
+                />
+                <span className="hidden lg:inline">
+                  Create account
+                </span>
               </Link>
             )}
           </div>
