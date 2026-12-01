@@ -8,7 +8,9 @@ vi.mock("../../lib/analytics", () => ({ track: (...args: unknown[]) => track(...
 vi.mock("../../lib/player-api-cache", () => ({ getCachedApiPlayers: vi.fn(async () => fixturePlayers) }));
 
 const { AskStatCourt, AI_SEARCH_EXAMPLES } = await import("./ask-statcourt");
-const { requestAskFocus } = await import("./open-ask");
+
+const HEADER = { id: 1, entry: "header" } as const;
+const SEARCH_BAR = { id: 1, entry: "player_search" } as const;
 
 function respondWith(status: number, body: unknown) {
   let resolve!: (response: Response) => void;
@@ -37,29 +39,27 @@ beforeEach(() => track.mockReset());
 afterEach(() => vi.unstubAllGlobals());
 
 describe("AskStatCourt", () => {
-  it("the focus-target box takes focus and the handed-over text from an entry point", () => {
-    const scrollIntoView = vi.fn();
-    Element.prototype.scrollIntoView = scrollIntoView;
-    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  it("focuses the input on open and puts handed-over text in it without searching", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
 
-    render(<AskStatCourt surface="players" focusTarget />);
+    const view = render(<AskStatCourt request={null} isOpen={false} />);
+    view.rerender(<AskStatCourt request={{ ...SEARCH_BAR, query: "shooting guards" }} isOpen />);
 
     const input = screen.getByRole("searchbox", { name: "Ask StatCourt about NBA players" });
-    act(() => requestAskFocus("shooting guards"));
 
-    expect(input).toHaveFocus();
+    await waitFor(() => expect(input).toHaveFocus());
     expect(input).toHaveValue("shooting guards");
-    expect(scrollIntoView).toHaveBeenCalledWith({ block: "center", behavior: "auto" });
-    expect(document.getElementById("ask")).not.toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("other boxes ignore focus requests", () => {
-    render(<AskStatCourt surface="home" />);
+  it("keeps the typed text when reopened without handed-over text", () => {
+    const view = render(<AskStatCourt request={HEADER} isOpen />);
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "best centers" } });
 
-    act(() => requestAskFocus("shooting guards"));
+    view.rerender(<AskStatCourt request={{ id: 2, entry: "header" }} isOpen />);
 
-    expect(screen.getByRole("searchbox", { name: "Ask StatCourt about NBA players" })).toHaveValue("");
-    expect(document.getElementById("ask")).toBeNull();
+    expect(screen.getByRole("searchbox")).toHaveValue("best centers");
   });
 
   it("shows a loading state, then cards from our data with the AI label", async () => {
@@ -71,7 +71,7 @@ describe("AskStatCourt", () => {
       cached: false,
     });
 
-    render(<AskStatCourt surface="players" players={fixturePlayers} />);
+    render(<AskStatCourt request={SEARCH_BAR} isOpen />);
     ask("best shooters");
 
     expect(screen.getByTestId("ai-search-loading")).toBeInTheDocument();
@@ -86,7 +86,7 @@ describe("AskStatCourt", () => {
     expect(screen.queryByTestId("ai-search-loading")).toBeNull();
     expect(screen.getByText("AI-picked · stats from StatCourt data")).toBeInTheDocument();
     expect(screen.getByText("The best shooter ever.")).toBeInTheDocument();
-    expect(screen.getByText("24.7")).toBeInTheDocument();
+    expect(await screen.findByText("24.7")).toBeInTheDocument();
   });
 
   it("shows the refusal message with no results", async () => {
@@ -98,7 +98,7 @@ describe("AskStatCourt", () => {
       cached: false,
     });
 
-    render(<AskStatCourt surface="home" />);
+    render(<AskStatCourt request={HEADER} isOpen />);
     ask("what's the weather");
     await finish();
 
@@ -113,7 +113,7 @@ describe("AskStatCourt", () => {
       [429, { error: "Too many requests. Try again later." }, "rate_limited"],
     ] as const) {
       const { finish } = respondWith(status, body);
-      const view = render(<AskStatCourt surface="home" />);
+      const view = render(<AskStatCourt request={HEADER} isOpen />);
 
       ask("best guards");
       await finish();
@@ -124,7 +124,7 @@ describe("AskStatCourt", () => {
     }
 
     vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new Error("offline"))));
-    render(<AskStatCourt surface="home" />);
+    render(<AskStatCourt request={HEADER} isOpen />);
     ask("best guards");
 
     await waitFor(() => expectMessage("Search is unavailable right now. Try the filters instead."));
@@ -134,7 +134,7 @@ describe("AskStatCourt", () => {
   it("runs an example chip as a search", async () => {
     const { fetchMock, finish } = respondWith(200, { outcome: "ok", results: [], message: "No players matched that search." });
 
-    render(<AskStatCourt surface="home" />);
+    render(<AskStatCourt request={HEADER} isOpen />);
     fireEvent.click(screen.getByRole("button", { name: AI_SEARCH_EXAMPLES[0] }));
 
     expect(fetchMock).toHaveBeenCalledWith(
@@ -152,24 +152,27 @@ describe("AskStatCourt", () => {
       cached: true,
     });
 
-    render(<AskStatCourt surface="players" players={fixturePlayers} />);
+    const view = render(<AskStatCourt request={SEARCH_BAR} isOpen />);
     ask("my secret search about curry");
     await finish();
+    const onResultNavigate = vi.fn();
+    view.rerender(<AskStatCourt request={SEARCH_BAR} isOpen onResultNavigate={onResultNavigate} />);
     screen.getByRole("link", { name: /Stephen Curry/ }).click();
 
     expect(track).toHaveBeenCalledWith("ai_search_submitted", {
-      surface: "players",
+      surface: "player_search",
       outcome: "ok",
       result_count: 1,
       cached: true,
       latency_bucket: expect.any(String),
     });
-    expect(track).toHaveBeenCalledWith("ai_search_result_clicked", { surface: "players", rank: 1, slug: "stephen-curry" });
+    expect(track).toHaveBeenCalledWith("ai_search_result_clicked", { surface: "player_search", rank: 1, slug: "stephen-curry" });
+    expect(onResultNavigate).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(track.mock.calls)).not.toContain("secret");
   });
 
   it("limits the input to 200 characters and shows the count", () => {
-    render(<AskStatCourt surface="home" />);
+    render(<AskStatCourt request={HEADER} isOpen />);
     const input = screen.getByRole("searchbox") as HTMLInputElement;
 
     fireEvent.change(input, { target: { value: "best guards" } });

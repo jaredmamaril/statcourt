@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "./supabase-client";
 import { FeedbackMenu } from "./feedback/feedback-menu";
-import { AskStatCourtLink } from "./ai-search/ask-statcourt-entry";
+import { AskStatCourtButton } from "./ai-search/ask-statcourt-entry";
 import { useUserProfile } from "../lib/use-user-profile";
 import { resetStatCourtTheme } from "../lib/themes";
 import {
@@ -194,8 +194,9 @@ export default function Navbar() {
             })}
           </nav>
           <div className="flex items-center justify-end justify-self-end gap-2">
-            <AskStatCourtLink
-              onNavigate={() => {
+            <AskStatCourtButton
+              entry="header"
+              onOpen={() => {
                 setIsMobileMenuOpen(false);
                 setIsUserMenuOpen(false);
               }}
@@ -203,7 +204,7 @@ export default function Navbar() {
             >
               Ask StatCourt
               <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
-            </AskStatCourtLink>
+            </AskStatCourtButton>
 
             {!isLoadingUser && !isLoadingProfile ? (
               <FeedbackMenu isSignedIn={Boolean(user)} />
@@ -211,16 +212,17 @@ export default function Navbar() {
 
             {/* The ✦ icon: on mobile, and between lg and xl, where the text button
                 doesn't fit beside the nav links. */}
-            <AskStatCourtLink
+            <AskStatCourtButton
               ariaLabel="Ask StatCourt"
-              onNavigate={() => {
+              entry="header"
+              onOpen={() => {
                 setIsMobileMenuOpen(false);
                 setIsUserMenuOpen(false);
               }}
               className={`${headerIconButton} xl:hidden`}
             >
               <Sparkles aria-hidden="true" className="h-4 w-4" />
-            </AskStatCourtLink>
+            </AskStatCourtButton>
 
             <button
               ref={mobileMenuButtonRef}
