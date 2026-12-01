@@ -9,6 +9,7 @@ import {
   normalizeQuery,
   REFUSAL_MESSAGE,
   runAiSearch,
+  type AiSearchTiming,
 } from "./search";
 import { createFixtureData } from "./test-fixtures";
 
@@ -74,6 +75,22 @@ describe("runAiSearch", () => {
     const secondCall = create.mock.calls[1] as unknown as [{ messages: { role: string; content: Block[] }[] }];
     const toolResult = secondCall[0].messages[2].content[0];
     expect(toolResult).toMatchObject({ type: "tool_result", tool_use_id: "tool_search_players" });
+  
+  });
+
+  it("reports timings for model calls, tools and validation, never the text", async () => {
+    const { client } = fakeClient(
+      reply([toolUse("search_players", { position: "G", minimums: { rpg: 7 } })]),
+      reply([submit({ refused: false, results: [{ slug: "russell-westbrook", reason: "Secret reason text." }] })]),
+    );
+    const timings: AiSearchTiming[] = [];
+
+    await runAiSearch("my secret query", { client, data, onTiming: (timing) => timings.push(timing) });
+
+    expect(timings.map((timing) => timing.kind)).toEqual(["model", "tool", "tools", "model", "validation"]);
+    expect(timings[1]).toMatchObject({ kind: "tool", name: "search_players", round: 0 });
+    expect(timings[3]).toMatchObject({ kind: "model", round: 1, toolCalls: 1 });
+    expect(JSON.stringify(timings)).not.toMatch(/secret/i);
   });
 
   it("drops unknown, ambiguous and duplicate slugs and doesn't cache the answer", async () => {
@@ -242,10 +259,10 @@ describe("runAiSearch", () => {
 });
 
 describe("text cleaning", () => {
-  it("keeps reasons to one plain-text sentence of at most 160 characters", () => {
+  it("keeps reasons to plain text of at most 90 characters", () => {
     expect(cleanReason("**Elite** scorer. Also a great passer.")).toBe("Elite scorer.");
     expect(cleanReason("<script>alert(1)</script>Great rebounder")).toBe("alert(1) Great rebounder");
-    expect(cleanReason(`${"word ".repeat(60)}`).length).toBeLessThanOrEqual(160);
+    expect(cleanReason(`${"word ".repeat(60)}`).length).toBeLessThanOrEqual(90);
     expect(cleanReason(42)).toBe("");
   });
 
