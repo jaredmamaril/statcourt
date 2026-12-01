@@ -49,7 +49,29 @@ export type AnalyticsEvents = {
   compare_added: { slot: "left" | "right"; slug: string; page: "player" | "players" | "court" };
   favorite_toggled: { slug: string; favorited: boolean; page: "player" | "players" };
   lineup_built: { source: "saved" | "updated"; mode: StatMode; player_count: number };
+  // Ask StatCourt (AI search). Never the search text.
+  ai_search_submitted: {
+    surface: AiSearchSurface;
+    outcome: AiSearchAnalyticsOutcome;
+    result_count: number;
+    cached: boolean;
+    latency_bucket: "<2s" | "2-5s" | "5-10s" | ">10s";
+  };
+  ai_search_result_clicked: { surface: AiSearchSurface; rank: number; slug: string };
 };
+
+export type AiSearchSurface = "home" | "players";
+
+export type AiSearchAnalyticsOutcome =
+  | "ok"
+  | "no_results"
+  | "refused"
+  | "fallback"
+  | "resting"
+  | "disabled"
+  | "rate_limited"
+  | "invalid"
+  | "network_error";
 
 export type AnalyticsEventName = keyof AnalyticsEvents;
 

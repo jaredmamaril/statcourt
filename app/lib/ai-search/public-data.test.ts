@@ -68,7 +68,7 @@ function query(table: string) {
       resolve({ data: countOnly ? null : rows, count: (rowsByTable[table] ?? []).length, error: null }),
   } as Record<string, unknown>;
 
-  for (const method of ["eq", "neq", "gt", "not", "in", "is", "order"]) builder[method] = () => builder;
+  for (const method of ["eq", "neq", "gt", "gte", "lt", "not", "in", "is", "order"]) builder[method] = () => builder;
 
   return builder;
 }
@@ -81,6 +81,7 @@ vi.mock("../../components/supabase-client", () => ({
     },
   },
 }));
+// The data cache passes through (each call reads the stand-in).
 vi.mock("next/cache", () => ({ unstable_cache: <T>(fn: T) => fn }));
 
 beforeAll(() => vi.stubEnv("NEXT_PUBLIC_USE_SUPABASE_PLAYERS", "true"));
@@ -106,6 +107,12 @@ describe("AI search data access", () => {
     ];
 
     for (const [name, input] of calls) await runTool(aiSearchData, name, input);
+
+    // Season rows come back from the chunked loader intact: Wilt's 1961-62 (from totals).
+    const seasonSearch = await runTool(aiSearchData, "search_players", { seasonFrom: 1960, seasonTo: 1969 });
+    expect(JSON.parse(seasonSearch.content).results).toMatchObject([
+      { slug: "wilt-chamberlain", season: "1961-62", stats: { ppg: 50.4, rpg: 25.7 } },
+    ]);
 
     expect(tablesRead.length).toBeGreaterThan(0);
     expect(new Set(tablesRead)).toEqual(new Set(PUBLIC_PLAYER_TABLES));

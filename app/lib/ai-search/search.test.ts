@@ -61,9 +61,13 @@ describe("runAiSearch", () => {
       toolRounds: 1,
     });
 
-    // The query reaches the model only inside <search> tags, with the pinned model.
-    const firstCall = create.mock.calls[0] as unknown as [{ model: string; messages: { content: string }[] }];
+    // The query reaches the model only inside <search> tags, with the pinned model, and
+    // the tools + system prompt prefix is marked for prompt caching.
+    const firstCall = create.mock.calls[0] as unknown as [
+      { model: string; system: { cache_control?: unknown }[]; messages: { content: string }[] },
+    ];
     expect(firstCall[0].model).toBe("claude-haiku-5-5");
+    expect(firstCall[0].system.at(-1)?.cache_control).toEqual({ type: "ephemeral" });
     expect(firstCall[0].messages[0].content).toBe("<search>best rebounding guards since 2010</search>");
 
     // The tool result went back as one user message.
@@ -93,6 +97,30 @@ describe("runAiSearch", () => {
     expect(result.results.map((r) => r.slug)).toEqual(["stephen-curry"]);
     expect(result.droppedResults).toBe(4);
     expect(result.cacheable).toBe(false);
+  });
+
+  it("drops reasons with figures but keeps the players and idiom reasons", async () => {
+    const { client } = fakeClient(
+      reply([
+        submit({
+          refused: false,
+          results: [
+            { slug: "russell-westbrook", reason: "Grabbed over eight rebounds a night as a guard." },
+            { slug: "stephen-curry", reason: "Averaged 30 points in his best season." },
+            { slug: "lebron-james", reason: "One of the best two-way forwards, with a pass-first mindset." },
+          ],
+        }),
+      ]),
+    );
+
+    const result = await runAiSearch("rebounding guards", { client, data });
+
+    expect(result.results).toEqual([
+      { slug: "russell-westbrook", name: "Russell Westbrook", reason: "" },
+      { slug: "stephen-curry", name: "Stephen Curry", reason: "" },
+      { slug: "lebron-james", name: "LeBron James", reason: "One of the best two-way forwards, with a pass-first mindset." },
+    ]);
+    expect(result).toMatchObject({ outcome: "ok", droppedReasons: 2, droppedResults: 0, cacheable: true });
   });
 
   it("returns the refusal message, not the error fallback, when the model declines", async () => {

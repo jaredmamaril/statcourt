@@ -118,6 +118,7 @@ describe("POST /api/ai-search", () => {
 
     expect(response.status).toBe(200);
     expect(body).toEqual({
+      outcome: "ok",
       query: "Best Shooters Ever",
       results: [{ slug: "stephen-curry", name: "Stephen Curry", reason: "The best shooter ever." }],
       message: null,
@@ -169,9 +170,13 @@ describe("POST /api/ai-search", () => {
     const fallback = await search("best guards");
 
     expect(refused.status).toBe(200);
-    expect(await refused.json()).toMatchObject({ results: [], message: "I can only answer questions about NBA players." });
+    expect(await refused.json()).toMatchObject({
+      outcome: "refused",
+      results: [],
+      message: "I can only answer questions about NBA players.",
+    });
     expect(fallback.status).toBe(503);
-    expect(await fallback.json()).toMatchObject({ results: [], message: FALLBACK_MESSAGE });
+    expect(await fallback.json()).toMatchObject({ outcome: "fallback", results: [], message: FALLBACK_MESSAGE });
   });
 
   it("rejects bad input and foreign origins", async () => {
@@ -206,7 +211,7 @@ describe("POST /api/ai-search", () => {
     const response = await search("best guards");
 
     expect(response.status).toBe(429);
-    expect(await response.json()).toMatchObject({ results: [], message: RESTING_MESSAGE });
+    expect(await response.json()).toMatchObject({ outcome: "resting", results: [], message: RESTING_MESSAGE });
     expect(RESTING_MESSAGE).toMatch(/resting until tomorrow/);
     expect(create).not.toHaveBeenCalled();
   });
@@ -216,7 +221,7 @@ describe("POST /api/ai-search", () => {
     const off = await search("best guards");
 
     expect(off.status).toBe(503);
-    expect(await off.json()).toMatchObject({ results: [], message: DISABLED_MESSAGE });
+    expect(await off.json()).toMatchObject({ outcome: "disabled", results: [], message: DISABLED_MESSAGE });
 
     store.set("ai-search:enabled", "true");
     create.mockResolvedValueOnce(answer([{ slug: "stephen-curry", reason: "Shooter." }]));
@@ -225,6 +230,26 @@ describe("POST /api/ai-search", () => {
     redisDown = true;
     expect(await (await search("best guards")).json()).toMatchObject({ message: DISABLED_MESSAGE });
     expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops reasons with figures and logs how many, without the text", async () => {
+    create.mockResolvedValueOnce(
+      answer([
+        { slug: "stephen-curry", reason: "Made over five threes per game at his peak." },
+        { slug: "lebron-james", reason: "A two-way forward and one of the greatest ever." },
+      ]),
+    );
+
+    const body = await (await search("best players")).json();
+
+    expect(body.results).toEqual([
+      { slug: "stephen-curry", name: "Stephen Curry", reason: "" },
+      { slug: "lebron-james", name: "LeBron James", reason: "A two-way forward and one of the greatest ever." },
+    ]);
+
+    const line = logs.find((entry) => entry.includes('"outcome":"ok"'));
+    expect(JSON.parse(line ?? "{}")).toMatchObject({ reasonsDropped: 1 });
+    expect(logs.join("\n")).not.toContain("five threes");
   });
 
   it("never logs the API key, the query, headers or raw SDK error bodies", async () => {
