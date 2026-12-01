@@ -8,6 +8,7 @@ vi.mock("../../lib/analytics", () => ({ track: (...args: unknown[]) => track(...
 vi.mock("../../lib/player-api-cache", () => ({ getCachedApiPlayers: vi.fn(async () => fixturePlayers) }));
 
 const { AskStatCourt, AI_SEARCH_EXAMPLES } = await import("./ask-statcourt");
+const { requestAskFocus } = await import("./open-ask");
 
 function respondWith(status: number, body: unknown) {
   let resolve!: (response: Response) => void;
@@ -36,6 +37,31 @@ beforeEach(() => track.mockReset());
 afterEach(() => vi.unstubAllGlobals());
 
 describe("AskStatCourt", () => {
+  it("the focus-target box takes focus and the handed-over text from an entry point", () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+
+    render(<AskStatCourt surface="players" focusTarget />);
+
+    const input = screen.getByRole("searchbox", { name: "Ask StatCourt about NBA players" });
+    act(() => requestAskFocus("shooting guards"));
+
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue("shooting guards");
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "center", behavior: "auto" });
+    expect(document.getElementById("ask")).not.toBeNull();
+  });
+
+  it("other boxes ignore focus requests", () => {
+    render(<AskStatCourt surface="home" />);
+
+    act(() => requestAskFocus("shooting guards"));
+
+    expect(screen.getByRole("searchbox", { name: "Ask StatCourt about NBA players" })).toHaveValue("");
+    expect(document.getElementById("ask")).toBeNull();
+  });
+
   it("shows a loading state, then cards from our data with the AI label", async () => {
     const { fetchMock, finish } = respondWith(200, {
       outcome: "ok",

@@ -10,6 +10,12 @@ import {
 } from "../../lib/analytics";
 import { getCachedApiPlayers } from "../../lib/player-api-cache";
 import { AiSearchResults, type AiSearchResultItem } from "./ai-search-results";
+import {
+  ASK_STATCOURT_FOCUS_EVENT,
+  ASK_STATCOURT_HASH,
+  prefersReducedMotion,
+  type AskFocusDetail,
+} from "./open-ask";
 
 // "Ask StatCourt": natural-language player search (POST /api/ai-search). The model only
 // picks players; cards render stats from StatCourt data. Analytics never carry the
@@ -65,16 +71,51 @@ export type AskStatCourtProps = {
   surface: AiSearchSurface;
   // The page's player list, if it has one; otherwise it's loaded when results arrive.
   players?: readonly Player[] | null;
+  // The box that the header and search-bar entries open (one per page).
+  focusTarget?: boolean;
 };
 
-export function AskStatCourt({ surface, players = null }: AskStatCourtProps) {
+export function AskStatCourt({ surface, players = null, focusTarget = false }: AskStatCourtProps) {
   const [query, setQuery] = useState("");
   const [state, setState] = useState<SearchState>({ status: "idle" });
   const [loadedPlayers, setLoadedPlayers] = useState<readonly Player[] | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const cardPlayers = players && players.length > 0 ? players : loadedPlayers;
 
   useEffect(() => () => controllerRef.current?.abort(), []);
+
+  useEffect(() => {
+    if (!focusTarget) return;
+
+    function focusBox() {
+      const input = inputRef.current;
+
+      if (!input) return;
+
+      input.focus({ preventScroll: true });
+      input.scrollIntoView({ block: "center", behavior: prefersReducedMotion() ? "auto" : "smooth" });
+    }
+
+    function onFocusRequest(event: Event) {
+      const { query: text } = (event as CustomEvent<AskFocusDetail>).detail ?? {};
+
+      if (typeof text === "string" && text.trim()) setQuery(text.slice(0, AI_SEARCH_MAX_LENGTH));
+      focusBox();
+    }
+
+    // Arrived from an entry on another page (/players#ask): focus once the page settles.
+    let frame = 0;
+
+    if (window.location.hash === `#${ASK_STATCOURT_HASH}`) frame = window.requestAnimationFrame(focusBox);
+
+    window.addEventListener(ASK_STATCOURT_FOCUS_EVENT, onFocusRequest);
+
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener(ASK_STATCOURT_FOCUS_EVENT, onFocusRequest);
+    };
+  }, [focusTarget]);
 
   async function search(text: string) {
     const trimmed = text.trim().slice(0, AI_SEARCH_MAX_LENGTH);
@@ -152,8 +193,9 @@ export function AskStatCourt({ surface, players = null }: AskStatCourtProps) {
 
   return (
     <section
+      id={focusTarget ? ASK_STATCOURT_HASH : undefined}
       aria-labelledby={`ask-statcourt-${surface}`}
-      className="w-full rounded-lg border border-[rgb(var(--court-accent-rgb)/0.3)] bg-[color:color-mix(in_srgb,var(--court-panel)_85%,transparent)] p-3 text-left backdrop-blur-sm sm:p-4"
+      className="w-full scroll-mt-16 rounded-lg border border-[rgb(var(--court-accent-rgb)/0.3)] bg-[color:color-mix(in_srgb,var(--court-panel)_85%,transparent)] p-3 text-left sm:p-4"
     >
       <h2
         id={`ask-statcourt-${surface}`}
@@ -169,6 +211,7 @@ export function AskStatCourt({ surface, players = null }: AskStatCourtProps) {
         </label>
         <div className="relative min-w-0 flex-1">
           <input
+            ref={inputRef}
             id={`ask-statcourt-input-${surface}`}
             type="search"
             value={query}
