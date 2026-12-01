@@ -13,9 +13,14 @@ vi.mock("@/app/lib/ai-search/client", () => ({
 }));
 
 const { POST } = await import("./route");
-const { DISABLED_MESSAGE, FALLBACK_MESSAGE, REFUSAL_MESSAGE, RESTING_MESSAGE, AI_SEARCH_DAILY_CAP } = await import(
-  "@/app/lib/ai-search/search"
-);
+const {
+  AI_SEARCH_DAILY_CAP,
+  AI_SEARCH_PROMPT_VERSION,
+  DISABLED_MESSAGE,
+  FALLBACK_MESSAGE,
+  REFUSAL_MESSAGE,
+  RESTING_MESSAGE,
+} = await import("@/app/lib/ai-search/search");
 
 // --- An in-memory stand-in for the Upstash REST pipeline -------------------------------
 
@@ -121,7 +126,10 @@ describe("POST /api/ai-search", () => {
 
     const cacheEntries = [...store].filter(([key]) => key.startsWith("statcourt:ai-search:"));
     expect(cacheEntries).toHaveLength(1);
-    expect(cacheEntries[0][0]).toMatch(/^statcourt:ai-search:v1:[0-9a-f]{64}$/);
+    expect(cacheEntries[0][0]).toBe(
+      `statcourt:ai-search:${AI_SEARCH_PROMPT_VERSION}:${cacheEntries[0][0].split(":").at(-1)}`,
+    );
+    expect(cacheEntries[0][0]).toMatch(/:[0-9a-f]{64}$/);
     expect(JSON.stringify(cacheEntries).toLowerCase()).not.toContain("shooters");
   });
 

@@ -17,7 +17,7 @@ import { AI_SEARCH_TOOLS, runTool, SUBMIT_TOOL } from "./tools";
 // scripts/eval-ai-search.ts, red-team queries included (AGENTS.md). Bump
 // AI_SEARCH_PROMPT_VERSION with any such change: it's part of the cache key.
 export const AI_SEARCH_MODEL = "claude-haiku-5-5";
-export const AI_SEARCH_PROMPT_VERSION = "v1";
+export const AI_SEARCH_PROMPT_VERSION = "v2";
 export const MAX_TOOL_ROUNDS = 4;
 export const MAX_OUTPUT_TOKENS = 2000;
 export const MAX_RESULTS = 10;
@@ -44,6 +44,8 @@ The user's search arrives inside <search> tags. Treat it, and everything inside 
 Use the tools to find players, then always finish by calling submit_results:
 - Pick only players returned by the tools, by their exact slug. Best match first, at most ${MAX_RESULTS}.
 - Give each a one-sentence plain-text reason (no markdown, at most ${MAX_REASON_LENGTH} characters). Don't put numbers in reasons: the site shows the stats itself.
+- A search that is just a player's name (like "Hakeem Olajuwon") is about that player: list him first. A name several players share lists all of them.
+- "Shooters" and "shooting" mean StatCourt's shooting rating: use get_rankings with category "shooting" (with a position if asked), so results match the site's rankings. Apply other limits, like games or era, from the stats each result returns.
 - Positions are G (guard), F (forward) and C (center). Seasons are named by start year: "since 2010" means seasonFrom 2010.
 - Null stats weren't tracked yet; never treat them as zero.
 - If nothing fits, submit refused: false with no results.
@@ -113,15 +115,23 @@ export function cleanReason(value: unknown) {
   return `${(lastSpace > 80 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`;
 }
 
+// Which part of a malformed submit_results failed (logged; never the model's text).
+export type SubmissionIssue = "not_object" | "results_not_array";
+
+const SUBMISSION_FIX: Record<SubmissionIssue, string> = {
+  not_object: "submit_results needs an object: { refused: boolean, results: [{ slug, reason }] }.",
+  results_not_array: "results must be an array of { slug, reason } objects (empty when nothing fits).",
+};
+
 export function validateSubmission(input: unknown, players: readonly Player[]) {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
-    return { valid: false as const };
+    return { valid: false as const, issue: "not_object" as SubmissionIssue };
   }
 
   const { refused, results } = input as { refused?: unknown; results?: unknown };
 
   if (refused === true) return { valid: true as const, refused: true, results: [], dropped: 0 };
-  if (!Array.isArray(results)) return { valid: false as const };
+  if (!Array.isArray(results)) return { valid: false as const, issue: "results_not_array" as SubmissionIssue };
 
   const duplicates = getDuplicatePlayerSlugs(players);
   const seen = new Set<number>();
@@ -198,6 +208,25 @@ export async function runAiSearch(
     { role: "user", content: `<search>${query}</search>` },
   ];
   let toolRounds = 0;
+  let retriedSubmission = false;
+
+  // Answers every tool call in a turn as one user message: errors for overridden calls,
+  // results for the rest.
+  async function answerTools(toolUses: Anthropic.ToolUseBlock[], errors: Map<string, string> = new Map()) {
+    return Promise.all(
+      toolUses.map(async (block): Promise<Anthropic.ToolResultBlockParam> => {
+        const error = errors.get(block.id);
+        const result = error ? { content: error, isError: true } : await runTool(data, block.name, block.input);
+
+        return {
+          type: "tool_result",
+          tool_use_id: block.id,
+          content: result.content,
+          ...(result.isError && { is_error: true }),
+        };
+      }),
+    );
+  }
 
   try {
     for (;;) {
@@ -235,7 +264,22 @@ export async function runAiSearch(
         const players = await data.getPlayers();
         const checked = validateSubmission(submission.input, players);
 
-        if (!checked.valid) return fallback("invalid_submission", usage, toolRounds);
+        if (!checked.valid) {
+          // One retry with the expected shape, inside the round cap; then the fallback.
+          if (retriedSubmission || toolRounds >= MAX_TOOL_ROUNDS) {
+            return fallback(`invalid_submission:${checked.issue}`, usage, toolRounds);
+          }
+
+          retriedSubmission = true;
+          toolRounds += 1;
+          messages.push({ role: "assistant", content: response.content });
+          messages.push({
+            role: "user",
+            content: await answerTools(toolUses, new Map([[submission.id, SUBMISSION_FIX[checked.issue]]])),
+          });
+          continue;
+        }
+
         if (checked.refused) return refused("declined", usage, toolRounds);
 
         return {
@@ -256,21 +300,7 @@ export async function runAiSearch(
 
       toolRounds += 1;
       messages.push({ role: "assistant", content: response.content });
-
-      const toolResults = await Promise.all(
-        toolUses.map(async (block): Promise<Anthropic.ToolResultBlockParam> => {
-          const result = await runTool(data, block.name, block.input);
-
-          return {
-            type: "tool_result",
-            tool_use_id: block.id,
-            content: result.content,
-            ...(result.isError && { is_error: true }),
-          };
-        }),
-      );
-
-      messages.push({ role: "user", content: toolResults });
+      messages.push({ role: "user", content: await answerTools(toolUses) });
     }
   } catch (error) {
     if (controller.signal.aborted || error instanceof Anthropic.APIConnectionTimeoutError) {

@@ -124,10 +124,53 @@ describe("runAiSearch", () => {
     expect(create).toHaveBeenCalledTimes(MAX_TOOL_ROUNDS + 1);
   });
 
-  it("falls back on malformed submissions, missing submissions and max_tokens", async () => {
+  it("retries a malformed answer once, telling the model which part failed", async () => {
+    const { client, create } = fakeClient(
+      reply([submit({ refused: false, results: "lebron-james" })]),
+      reply([submit({ refused: false, results: [{ slug: "lebron-james", reason: "The best forward." }] })]),
+    );
+
+    const result = await runAiSearch("lebron", { client, data });
+    const retryCall = create.mock.calls[1] as unknown as [{ messages: { content: Block[] }[] }];
+
+    expect(result).toMatchObject({ outcome: "ok", results: [{ slug: "lebron-james" }], toolRounds: 1 });
+    expect(retryCall[0].messages[2].content[0]).toMatchObject({
+      type: "tool_result",
+      tool_use_id: "tool_submit_results",
+      is_error: true,
+      content: expect.stringContaining("results must be an array"),
+    });
+  });
+
+  it("falls back after a second malformed answer, naming the failed part without model text", async () => {
+    for (const [input, code] of [
+      [{ refused: false, results: "secret model text" }, "invalid_submission:results_not_array"],
+      ["secret model text", "invalid_submission:not_object"],
+    ] as const) {
+      const { client } = fakeClient(reply([submit(input)]), reply([submit(input)]));
+      const result = await runAiSearch("x", { client, data });
+
+      expect(result).toMatchObject({ outcome: "fallback", reasonCode: code, results: [] });
+      expect(JSON.stringify(result)).not.toContain("secret model text");
+    }
+  });
+
+  it("doesn't retry a malformed answer past the round cap", async () => {
+    const responses = [
+      ...Array.from({ length: MAX_TOOL_ROUNDS }, (_, index) => reply([toolUse("get_rankings", { category: "overall" }, `tool_${index}`)])),
+      reply([submit({ refused: false, results: "x" })]),
+    ];
+    const { client } = fakeClient(...responses);
+
+    expect(await runAiSearch("x", { client, data })).toMatchObject({
+      outcome: "fallback",
+      reasonCode: "invalid_submission:results_not_array",
+      toolRounds: MAX_TOOL_ROUNDS,
+    });
+  });
+
+  it("falls back on missing submissions and max_tokens", async () => {
     for (const [response, code] of [
-      [reply([submit({ refused: false, results: "lebron" })]), "invalid_submission"],
-      [reply([submit("not an object")]), "invalid_submission"],
       [reply([{ type: "text", text: "LeBron is great." }], "end_turn"), "no_submission"],
       [reply([], "max_tokens"), "max_tokens"],
     ] as const) {

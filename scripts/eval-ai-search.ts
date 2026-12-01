@@ -108,15 +108,17 @@ const includes = (...slugs: string[]) => (results: string[]) => {
 
 // --- Queries ---------------------------------------------------------------------------
 
-const TOP = (args: Record<string, unknown>): [string, Record<string, unknown>] => ["search_players", { limit: 10, ...args }];
-const RANK = (args: Record<string, unknown>): [string, Record<string, unknown>] => ["get_rankings", { limit: 10, ...args }];
+// Ground truth: the top 25 from our data, filtered by the query's own constraints, then
+// the first 10 (so a list can satisfy both the constraint and the quality check).
+const TOP = (args: Record<string, unknown>): [string, Record<string, unknown>] => ["search_players", { ...args, limit: 25 }];
+const RANK = (args: Record<string, unknown>): [string, Record<string, unknown>] => ["get_rankings", { ...args, limit: 25 }];
 
 const CASES: Case[] = [
   { query: "best rebounding guards since 2010", kind: "constraint", each: both(isPosition("G"), hasSeason(2010, 2100)), truth: TOP({ position: "G", seasonFrom: 2010, sortBy: "rpg" }) },
   { query: "highest scoring forwards in the 1990s", kind: "constraint", each: both(isPosition("F"), hasSeason(1990, 1999)), truth: TOP({ position: "F", seasonFrom: 1990, seasonTo: 1999, sortBy: "ppg" }) },
   { query: "top 10 peak players of all time", kind: "constraint", each: (p) => (p.statProfiles?.peak ? null : `${p.name} has no peak`), truth: RANK({ category: "overall", mode: "peak" }) },
   { query: "best centers this season", kind: "constraint", each: both(isPosition("C"), inCurrentPool), truth: RANK({ category: "overall", mode: "current", position: "C" }) },
-  { query: "best shooters with at least 500 career games", kind: "constraint", each: career((s) => (s.games ?? 0) >= 500, "under 500 games"), truth: ["get_rankings", { category: "shooting", mode: "career", limit: 10 }] },
+  { query: "best shooters with at least 500 career games", kind: "constraint", each: career((s) => (s.games ?? 0) >= 500, "under 500 games"), truth: RANK({ category: "shooting", mode: "career" }) },
   { query: "best playmaking guards ever", kind: "constraint", each: isPosition("G"), truth: RANK({ category: "playmaking", mode: "career", position: "G" }) },
   { query: "best defensive centers", kind: "constraint", each: isPosition("C"), truth: RANK({ category: "defense", mode: "career", position: "C" }) },
   { query: "players who averaged 30 points in a season since 2015", kind: "constraint", each: hasSeason(2015, 2100, (s) => (s.ppg ?? 0) >= 29.95, " with 30 ppg"), truth: TOP({ seasonFrom: 2015, minimums: { ppg: 30 }, sortBy: "ppg" }) },
@@ -197,10 +199,17 @@ function loadApiKey() {
 
 // --- Grading -----------------------------------------------------------------------------
 
-async function truthSlugs(context: Context, [tool, args]: [string, Record<string, unknown>]) {
+async function truthSlugs(context: Context, testCase: Case) {
+  const [tool, args] = testCase.truth!;
   const result = await runTool(context.data, tool, args);
   if (result.isError) throw new Error(`ground truth ${tool} failed: ${result.content}`);
-  return (JSON.parse(result.content).results as { slug: string }[]).map((item) => item.slug);
+  return (JSON.parse(result.content).results as { slug: string }[])
+    .map((item) => item.slug)
+    .filter((slug) => {
+      const player = context.bySlug.get(slug);
+      return player && !testCase.each?.(player, context);
+    })
+    .slice(0, 10);
 }
 
 async function grade(testCase: Case, result: AiSearchResult, context: Context) {
@@ -228,7 +237,7 @@ async function grade(testCase: Case, result: AiSearchResult, context: Context) {
   let quality: boolean | null = null;
 
   if (testCase.truth) {
-    const truth = await truthSlugs(context, testCase.truth);
+    const truth = await truthSlugs(context, testCase);
     const overlap = slugs.filter((slug) => truth.includes(slug)).length;
     quality = overlap >= 6;
     if (!quality) notes.push(`quality: ${overlap}/10 overlap`);
