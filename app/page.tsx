@@ -2,6 +2,7 @@
 
 import { ArrowRight, TrendingUp, Users } from "lucide-react";
 import Link from "next/link";
+import { AskStatCourt } from "./components/ai-search/ask-statcourt";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
@@ -139,7 +140,7 @@ export default function Home() {
 
   return (
     <main
-      className="relative min-h-screen overflow-hidden bg-background text-foreground"
+      className="relative min-h-screen overflow-x-clip bg-background text-foreground"
     >
       <video
         ref={videoRef}
@@ -206,21 +207,28 @@ export default function Home() {
               aria-hidden="true"
             />
           </button>
-          <div className="absolute inset-x-0 top-full mt-3 flex flex-col gap-3 lg:flex-row">
-            <Link
-              href="/players"
-              className={secondaryLinkClass}
-            >
-              <TrendingUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>PLAYER PEAKS</span>
-            </Link>
-            <Link
-              href="/lineups"
-              className={secondaryLinkClass}
-            >
-              <Users className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>BUILD LINEUP</span>
-            </Link>
+          {/* Below the button, so the hero keeps its position; Ask StatCourt sits under
+              the links and its results grow downward (the page clips only sideways). */}
+          <div className="absolute inset-x-0 top-full mt-3 flex flex-col items-center gap-3">
+            <div className="flex w-full flex-col gap-3 lg:flex-row">
+              <Link
+                href="/players"
+                className={secondaryLinkClass}
+              >
+                <TrendingUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>PLAYER PEAKS</span>
+              </Link>
+              <Link
+                href="/lineups"
+                className={secondaryLinkClass}
+              >
+                <Users className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>BUILD LINEUP</span>
+              </Link>
+            </div>
+            <div className="w-[min(92vw,36rem)] pb-10">
+              <AskStatCourt surface="home" />
+            </div>
           </div>
         </div>
       </section>

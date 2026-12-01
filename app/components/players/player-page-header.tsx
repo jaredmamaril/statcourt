@@ -1,11 +1,16 @@
+import type { ReactNode } from "react";
+
 type PlayerPageHeaderProps = {
   playerSearch: string;
   onPlayerSearchChange: (value: string) => void;
+  // Shown between the search field and the filters (Ask StatCourt).
+  children?: ReactNode;
 };
 
 export function PlayerPageHeader({
   playerSearch,
   onPlayerSearchChange,
+  children,
 }: PlayerPageHeaderProps) {
   return (
     <>
@@ -31,6 +36,8 @@ export function PlayerPageHeader({
           className="mt-1 w-full max-w-65 rounded-md border border-[rgb(var(--court-accent-rgb)/0.35)] bg-[color:color-mix(in_srgb,var(--court-panel)_90%,black)] px-3 py-1.5 text-center font-michroma text-[10px] text-white/80 outline-none transition placeholder:text-white/40 focus:border-[rgb(var(--court-accent-rgb)/0.8)] focus:bg-[color:color-mix(in_srgb,var(--court-panel-alt)_94%,black)] sm:max-w-none sm:w-64 sm:px-4 sm:text-sm"
         />
       </div>
+
+      {children}
 
       <div className="flex items-center justify-center">
         <p className="mb-1 font-michroma text-[11px] font-medium tracking-wider text-white/80 sm:text-sm">

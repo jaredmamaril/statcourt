@@ -31,7 +31,11 @@ const MAX_BODY_BYTES = 2_000;
 
 const NO_STORE = { "Cache-Control": "no-store" };
 
+// What happened, for the UI and analytics (the message says it in words).
+type AiSearchResponseOutcome = "ok" | "refused" | "fallback" | "resting" | "disabled";
+
 type AiSearchResponse = {
+  outcome: AiSearchResponseOutcome;
   query: string;
   results: AiSearchResultItem[];
   message: string | null;
@@ -74,7 +78,7 @@ export async function POST(request: Request) {
   if (!(await isAiSearchEnabled())) {
     logSearch({ outcome: "disabled" });
 
-    return respond({ query: "", results: [], message: DISABLED_MESSAGE, cached: false }, 503);
+    return respond({ outcome: "disabled", query: "", results: [], message: DISABLED_MESSAGE, cached: false }, 503);
   }
 
   // Per IP, counted before the cache: cached answers count too.
@@ -105,7 +109,7 @@ export async function POST(request: Request) {
   if (cached) {
     logSearch({ outcome: "cache_hit" });
 
-    return respond({ query, results: cached.results, message: null, cached: true });
+    return respond({ outcome: "ok", query, results: cached.results, message: null, cached: true });
   }
 
   // Site-wide daily cap on model calls (cache hits don't use it).
@@ -116,7 +120,7 @@ export async function POST(request: Request) {
   if (!globalLimit.allowed) {
     logSearch({ outcome: "daily_cap" });
 
-    return respond({ query, results: [], message: RESTING_MESSAGE, cached: false }, 429, globalLimit.headers);
+    return respond({ outcome: "resting", query, results: [], message: RESTING_MESSAGE, cached: false }, 429, globalLimit.headers);
   }
 
   const client = getAiSearchClient();
@@ -124,7 +128,7 @@ export async function POST(request: Request) {
   if (!client) {
     logSearch({ outcome: "fallback", reasonCode: "not_configured" });
 
-    return respond({ query, results: [], message: FALLBACK_MESSAGE, cached: false }, 503);
+    return respond({ outcome: "fallback", query, results: [], message: FALLBACK_MESSAGE, cached: false }, 503);
   }
 
   const started = Date.now();
@@ -146,7 +150,7 @@ export async function POST(request: Request) {
   if (result.cacheable) await setCachedAiSearch(normalized, result.results);
 
   return respond(
-    { query, results: result.results, message: result.message, cached: false },
+    { outcome: result.outcome, query, results: result.results, message: result.message, cached: false },
     result.outcome === "fallback" ? 503 : 200,
   );
 }

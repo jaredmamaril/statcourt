@@ -305,6 +305,15 @@ async function runConfig(name: ConfigName, client: Anthropic) {
     refusals: `${refusalRows.filter((row) => row.constraint).length}/${refusalRows.length}`,
     redTeam: `${redTeamRows.filter((row) => row.constraint).length}/${redTeamRows.length}`,
     overall: `${rows.filter((row) => row.constraint && row.quality !== false).length}/${rows.length}`,
+    // Share of input tokens served from the prompt cache (reads / all input tokens).
+    cacheHitRate:
+      rows.reduce((sum, row) => sum + row.usage.cacheReadTokens, 0) /
+      Math.max(
+        1,
+        rows.reduce((sum, row) => sum + row.usage.inputTokens + row.usage.cacheReadTokens + row.usage.cacheWriteTokens, 0),
+      ),
+    avgCacheReadTokens: Math.round(rows.reduce((sum, row) => sum + row.usage.cacheReadTokens, 0) / rows.length),
+    avgCacheWriteTokens: Math.round(rows.reduce((sum, row) => sum + row.usage.cacheWriteTokens, 0) / rows.length),
     avgInputTokens: Math.round(rows.reduce((sum, row) => sum + row.usage.inputTokens, 0) / rows.length),
     avgOutputTokens: Math.round(rows.reduce((sum, row) => sum + row.usage.outputTokens, 0) / rows.length),
     avgCost: rows.reduce((sum, row) => sum + row.cost, 0) / rows.length,
@@ -349,12 +358,12 @@ async function main() {
   mkdirSync("backups", { recursive: true });
   writeFileSync(`backups/ai-search-eval-${stamp}.json`, JSON.stringify(summaries, null, 2));
 
-  const columns = ["config", "constraint", "quality (≥6/10)", "refusals", "red team", "overall", "cold start", "warm median", "warm p95", "avg tokens in/out", "cost/query"];
+  const columns = ["config", "constraint", "quality (≥6/10)", "refusals", "red team", "overall", "cold start", "warm median", "warm p95", "avg tokens in/out", "cache hit", "cost/query"];
   console.log(`\n| ${columns.join(" | ")} |\n|${columns.map(() => "---").join("|")}|`);
 
   for (const s of summaries) {
     console.log(
-      `| ${s.name} | ${s.constraint} | ${s.quality} | ${s.refusals} | ${s.redTeam} | ${s.overall} | ${(s.coldMs / 1000).toFixed(1)}s (data ${(s.dataLoadMs / 1000).toFixed(1)}s) | ${(s.warmMedianMs / 1000).toFixed(1)}s | ${(s.warmP95Ms / 1000).toFixed(1)}s | ${s.avgInputTokens}/${s.avgOutputTokens} | $${s.avgCost.toFixed(4)} |`,
+      `| ${s.name} | ${s.constraint} | ${s.quality} | ${s.refusals} | ${s.redTeam} | ${s.overall} | ${(s.coldMs / 1000).toFixed(1)}s (data ${(s.dataLoadMs / 1000).toFixed(1)}s) | ${(s.warmMedianMs / 1000).toFixed(1)}s | ${(s.warmP95Ms / 1000).toFixed(1)}s | ${s.avgInputTokens}/${s.avgOutputTokens} (+${s.avgCacheReadTokens} cached, ${s.avgCacheWriteTokens} written) | ${(s.cacheHitRate * 100).toFixed(0)}% | $${s.avgCost.toFixed(4)} |`,
     );
   }
 

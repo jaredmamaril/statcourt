@@ -238,7 +238,9 @@ export async function runAiSearch(
         {
           model,
           max_tokens: MAX_OUTPUT_TOKENS,
-          system: AI_SEARCH_SYSTEM_PROMPT,
+          // Tools render before the system prompt, so this one breakpoint caches both
+          // (identical on every call; Haiku 5.5 caches prefixes from 512 tokens).
+          system: [{ type: "text", text: AI_SEARCH_SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
           tools: AI_SEARCH_TOOLS,
           output_config: { effort },
           messages,

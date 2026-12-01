@@ -61,9 +61,13 @@ describe("runAiSearch", () => {
       toolRounds: 1,
     });
 
-    // The query reaches the model only inside <search> tags, with the pinned model.
-    const firstCall = create.mock.calls[0] as unknown as [{ model: string; messages: { content: string }[] }];
+    // The query reaches the model only inside <search> tags, with the pinned model, and
+    // the tools + system prompt prefix is marked for prompt caching.
+    const firstCall = create.mock.calls[0] as unknown as [
+      { model: string; system: { cache_control?: unknown }[]; messages: { content: string }[] },
+    ];
     expect(firstCall[0].model).toBe("claude-haiku-5-5");
+    expect(firstCall[0].system.at(-1)?.cache_control).toEqual({ type: "ephemeral" });
     expect(firstCall[0].messages[0].content).toBe("<search>best rebounding guards since 2010</search>");
 
     // The tool result went back as one user message.

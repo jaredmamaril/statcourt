@@ -172,6 +172,15 @@ export default async function PrivacyPage() {
           </p>
 
           <p className="mt-2 font-michroma text-[7px] leading-relaxed text-white/68 lg:text-[9px]">
+            Ask StatCourt (AI player search): the text you type is sent to
+            Anthropic, which provides the AI model, to find matching players.
+            Please don&apos;t enter personal information. StatCourt doesn&apos;t
+            store your search text in analytics or logs; matching answers may be
+            cached for up to 24 hours under an anonymous code, without the
+            search text.
+          </p>
+
+          <p className="mt-2 font-michroma text-[7px] leading-relaxed text-white/68 lg:text-[9px]">
             StatCourt may use cookies, local storage, or similar technologies
             that are necessary for authentication, account security, user
             preferences, and core site functionality.

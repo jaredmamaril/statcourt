@@ -583,6 +583,72 @@ function toSeasonStatRow(row: SupabaseSeasonStatRow): SeasonStatRow {
 // Every player_season_stats row (one per team stint, plus "TOT" for traded seasons),
 // keyed by players.id, for the two-season peak in app/lib/player-peak.ts. Pages are
 // requested in parallel once the row count is known.
+// Season totals in compact form for AI search: [player_id, season, team, games, ...the
+// SEASON_TOTAL_COLUMNS in order]. Only the columns season lines need (16 of 29), so the
+// payload is smaller than getAllSeasonStatRowsByPlayerId's.
+export type CompactSeasonRow = [number, string, string | null, number | null, ...(number | null)[]];
+
+const COMPACT_SEASON_COLUMNS = `player_id, season, team, games, ${SEASON_TOTAL_COLUMNS.join(", ")}`;
+
+// The highest player_id with season rows, to split the table into id ranges.
+export async function getMaxSeasonPlayerId() {
+  const { data, error } = await supabase
+    .from("player_season_stats")
+    .select("player_id")
+    .order("player_id", { ascending: false })
+    .limit(1);
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return Number((data?.[0] as { player_id?: number } | undefined)?.player_id ?? 0);
+}
+
+// Season rows for player ids in [fromId, toId), compact, all pages.
+export async function getCompactSeasonRows(fromId: number, toId: number) {
+  const rows: CompactSeasonRow[] = [];
+
+  for (let from = 0; ; from += SUPABASE_ROW_LIMIT) {
+    const { data, error } = await supabase
+      .from("player_season_stats")
+      .select(COMPACT_SEASON_COLUMNS)
+      .gte("player_id", fromId)
+      .lt("player_id", toId)
+      .order("id", { ascending: true })
+      .range(from, from + SUPABASE_ROW_LIMIT - 1);
+
+    if (error) {
+      throw new Error(error.message);
+    }
+
+    const page = (data ?? []) as unknown as Record<string, unknown>[];
+
+    for (const row of page) {
+      rows.push([
+        Number(row.player_id),
+        String(row.season),
+        (row.team as string | null) ?? null,
+        toNullableNumber(row.games as number | null),
+        ...SEASON_TOTAL_COLUMNS.map((column) => toNullableNumber(row[column] as number | null)),
+      ]);
+    }
+
+    if (page.length < SUPABASE_ROW_LIMIT) return rows;
+  }
+}
+
+export function toSeasonStatRowFromCompact(row: CompactSeasonRow): SeasonStatRow {
+  const [, season, team, games, ...totals] = row;
+
+  return {
+    season,
+    team,
+    games,
+    ...Object.fromEntries(SEASON_TOTAL_COLUMNS.map((column, index) => [column, totals[index] ?? null])),
+  };
+}
+
 export async function getAllSeasonStatRowsByPlayerId() {
   const { count, error: countError } = await supabase
     .from("player_season_stats")
