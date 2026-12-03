@@ -7,8 +7,8 @@ import {
   type Position,
   type StatMode,
 } from "../court-data";
-import { getPlayerRating } from "../player-ratings";
-import { rankPlayers } from "../../lib/player-rankings";
+import { getPlayerRating, type PlayerStatProfileMode } from "../player-ratings";
+import { getRankingPool, rankPlayers } from "../../lib/player-rankings";
 
 function getBroadPosition(position: string): Position {
   if (position === "G" || position === "PG" || position === "SG") {
@@ -105,6 +105,15 @@ function getVersatilityScore(player: Player) {
   );
 }
 
+// The shooting rankings' #1 for a mode: the same pool and the same rating
+// (app/lib/shooting-rating.ts) as /rankings and Ask StatCourt.
+export function getBestShooter(
+  players: Player[],
+  mode: PlayerStatProfileMode = "career",
+) {
+  return rankPlayers(getRankingPool(players, mode), "shooting", mode)[0];
+}
+
 export function getPlayerDatabaseLeaders(players: Player[]) {
   const highestOverallPlayer = [...players].sort(
     (a, b) => getPlayerRating(b) - getPlayerRating(a),
@@ -114,10 +123,8 @@ export function getPlayerDatabaseLeaders(players: Player[]) {
     (a, b) => getVersatilityScore(b) - getVersatilityScore(a),
   )[0];
 
-  // The career shooting rating's #1 (app/lib/shooting-rating.ts), the same player the
-  // shooting rankings put first.
-  const bestShooter =
-    rankPlayers(players, "shooting", "career")[0] ?? players[0];
+  // The sidebar is career-wide, like the other leaders.
+  const bestShooter = getBestShooter(players, "career") ?? players[0];
 
   const bestPlaymaker = [...players].sort(
     (a, b) => b.stats.apg - a.stats.apg,
