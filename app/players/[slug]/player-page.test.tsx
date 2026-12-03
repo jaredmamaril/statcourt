@@ -116,6 +116,10 @@ const FIXTURES: FixturePlayer[] = [
     { rosterStatus: "inactive" },
   ),
   fixturePlayer(5, "One Season Rookie", 1005, 14.2, [seasonRow("2026-27", 15, 14)]),
+  // Issue #43: a rookie whose career legacy the pipeline hasn't computed (stored null).
+  fixturePlayer(6, "Unrated Rookie", 1006, 11.7, [seasonRow("2026-27", 15, 12)], {
+    ratings: { defense: 60, starPower: 60 },
+  }),
 ];
 
 // Latest-season profiles, as the pipeline stores them (an active player's is 2026-27,
@@ -323,6 +327,21 @@ describe("server-rendered player page", () => {
     expect(screen.queryByText(/2001-02 to 2003-04/)).toBeNull();
   });
 
+  it("shows a computed career legacy as a score", async () => {
+    await renderPlayerPage("normal-guard");
+
+    expect(screen.getByText("30.0 legacy score")).toBeTruthy();
+  });
+
+  it("shows a legacy the pipeline hasn't computed as a dash, not a number", async () => {
+    await renderPlayerPage("unrated-rookie");
+
+    expect(screen.getAllByText("Unrated Rookie").length).toBeGreaterThan(0);
+    expect(screen.getByText("Legacy score not computed yet")).toBeTruthy();
+    expect(screen.queryByText(/legacy score$/)).toBeNull();
+    expect(screen.queryByText("0.0")).toBeNull();
+    expect(screen.getAllByText("—").length).toBeGreaterThan(0);
+  });
 });
 
 describe("player slug routing", () => {

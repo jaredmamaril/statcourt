@@ -19,8 +19,9 @@ function getRedisConfig() {
 }
 
 // Bump when the same query would get different results without a prompt or tool
-// change, e.g. a rating formula the tools rank by (d2: the shooting rating).
-export const AI_SEARCH_DATA_VERSION = "d2";
+// change, e.g. a rating formula the tools rank by (d2: the shooting rating; d3: career
+// legacy and star power recomputed for the issue #43 rookies, null legacy unranked).
+export const AI_SEARCH_DATA_VERSION = "d3";
 
 export function getAiSearchCacheKey(normalizedQuery: string) {
   const hash = createHash("sha256")

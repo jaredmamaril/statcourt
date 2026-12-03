@@ -2,7 +2,11 @@ import Link from "next/link";
 import type { CSSProperties } from "react";
 import { useState } from "react";
 import type { Player, PlayerInsightDisplay, StatMode } from "../../court-data";
-import { getCareerLegacyTier, getStarPowerTier } from "../../player-ratings";
+import {
+  getCareerLegacyTier,
+  getStarPowerTier,
+  hasCareerLegacy,
+} from "../../player-ratings";
 import { PlayerCardFront } from "./player-card-front";
 import { PlayerCardBack } from "./player-card-back";
 import { PlayerCardRadar } from "./player-card-radar";
@@ -77,10 +81,12 @@ export function SelectedPlayerCard({
     setOpenCardTooltip((current) => (current === id ? null : id));
   }
 
-  const careerLegacy = player.ratings.careerLegacy ?? 0;
+  // Null until the pipeline computes it: shown as "—", not a number.
+  const careerLegacy = hasCareerLegacy(player) ? (player.ratings.careerLegacy ?? null) : null;
   const starPower = player.ratings.starPower ?? 0;
 
-  const careerLegacyTier = getCareerLegacyTier(careerLegacy);
+  const careerLegacyTier =
+    careerLegacy == null ? "Not rated yet" : getCareerLegacyTier(careerLegacy);
   const starPowerTier = getStarPowerTier(starPower);
 
   return (
@@ -133,7 +139,7 @@ export function SelectedPlayerCard({
                   </p>
 
                   <p className="text-[11px] leading-tight text-[#EFBF04] sm:text-sm">
-                    {careerLegacy.toFixed(1)}
+                    {careerLegacy == null ? "—" : careerLegacy.toFixed(1)}
                   </p>
 
                   <p className="text-[6px] uppercase leading-tight text-white/60 sm:text-[7px]">

@@ -41,8 +41,8 @@ const getCachedSupabasePlayerPage = unstable_cache(
     // Built-in fallback players (Supabase unavailable) have no season data.
     return { ...result, isFallback: result.players === localPlayers };
   },
-  // v6: stat profiles carry three_point_volume_index.
-  ["statcourt-public-players-v6"],
+  // v7: a null career_legacy maps to no rating instead of 30 (issue #43).
+  ["statcourt-public-players-v7"],
   {
     revalidate: 3600,
     tags: ["statcourt-public-players"],
@@ -245,8 +245,8 @@ const getCachedCurrentSeasonPlayers = unstable_cache(
       maxTeamGames: rules.maxTeamGames,
     });
   },
-  // v6: stat profiles carry three_point_volume_index.
-  ["statcourt-current-season-players-v6"],
+  // v7: a null career_legacy maps to no rating instead of 30 (issue #43).
+  ["statcourt-current-season-players-v7"],
   {
     revalidate: 3600,
     tags: ["statcourt-public-players"],

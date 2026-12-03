@@ -5,7 +5,7 @@ import {
   type Player,
   type PlayerStatProfile,
 } from "./court-data";
-import { getPlayerRating, getShootingScores } from "./player-ratings";
+import { getPlayerRating, getShootingScores, hasCareerLegacy } from "./player-ratings";
 import { calibrateUntrackedShooting } from "../lib/untracked-shooting";
 
 // Bill Russell's career (1956-69): no steals, blocks or threes were tracked yet.
@@ -113,5 +113,29 @@ describe("untracked threes (pre-1979-80)", () => {
 
     expect(scores.threesUntracked).toBe(false);
     expect(scores.shootingScore).toBeCloseTo(threeScore * 0.7 + ftScore * 0.3, 10);
+  });
+});
+
+describe("missing career legacy (issue #43)", () => {
+  const withLegacy = makePlayer(russellCareer);
+  const without: Player = { ...withLegacy, ratings: { defense: 99, starPower: 90 } };
+
+  it("is detected", () => {
+    expect(hasCareerLegacy(withLegacy)).toBe(true);
+    expect(hasCareerLegacy(without)).toBe(false);
+    expect(
+      hasCareerLegacy({ ratings: { defense: 50, starPower: 50, careerLegacy: Number.NaN } }),
+    ).toBe(false);
+  });
+
+  it("rates 0 on its own but keeps the overalls' existing fallback of 30", () => {
+    const fallback: Player = { ...withLegacy, ratings: { ...without.ratings, careerLegacy: 30 } };
+
+    expect(getPlayerRating(without, "careerLegacy", "career")).toBe(0);
+    for (const category of ["careerOverall", "currentOverall", "peakOverall"] as const) {
+      expect(getPlayerRating(without, category, "career")).toBe(
+        getPlayerRating(fallback, category, "career"),
+      );
+    }
   });
 });

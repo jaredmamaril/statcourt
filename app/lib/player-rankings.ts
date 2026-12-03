@@ -27,7 +27,7 @@ export function getRankingPool<T extends Player>(
 }
 
 // Highest rating first. A player's rank is their position in the result (index + 1).
-// Shooting and efficiency leave out players without a rating.
+// Shooting, efficiency and career legacy leave out players without a rating.
 export function rankPlayers<T extends Player>(
   players: readonly T[],
   category: PlayerRatingCategory,
@@ -42,7 +42,11 @@ export function rankPlayers<T extends Player>(
 
   return players
     .filter((player) => {
-      if (category === "shooting" || category === "efficiency") {
+      if (
+        category === "shooting" ||
+        category === "efficiency" ||
+        category === "careerLegacy"
+      ) {
         return (ratings.get(player) ?? 0) > 0;
       }
 
