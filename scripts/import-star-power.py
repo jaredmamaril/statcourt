@@ -4,8 +4,6 @@ import os
 import sys
 from pathlib import Path
 
-from supabase import create_client
-
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
@@ -33,6 +31,8 @@ def load_env_file():
 
 
 def get_supabase_client():
+    from supabase import create_client
+
     load_env_file()
 
     url = os.environ["NEXT_PUBLIC_SUPABASE_URL"]

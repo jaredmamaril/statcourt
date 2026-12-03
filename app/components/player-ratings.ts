@@ -39,6 +39,13 @@ function safeNumber(value: number | null | undefined, fallback = 0) {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
 
+// False when the pipeline hasn't computed the player's career legacy (stored null).
+export function hasCareerLegacy(player: Pick<Player, "ratings">) {
+  const value = player.ratings.careerLegacy;
+
+  return typeof value === "number" && Number.isFinite(value);
+}
+
 function getPeakOverallScore({
   scoringScore,
   playmakingScore,
@@ -271,6 +278,8 @@ export function getPlayerRating(
   const reboundingScore = rpgScore;
   const defenseScore = safeNumber(player.ratings.defense, 70);
   const starPowerScore = safeNumber(player.ratings.starPower, 40);
+  // The overalls keep their fallback for a missing legacy; the Career Legacy rating
+  // itself is 0 ("no rating", left out of the rankings like shooting and efficiency).
   const careerLegacyScore = safeNumber(player.ratings.careerLegacy, 30);
 
   const qualifiesForEfficiencyRating = hasRealEfficiencyProfile(
@@ -294,7 +303,9 @@ export function getPlayerRating(
   if (category === "efficiency") {
     return qualifiesForEfficiencyRating ? toCategoryRating(efficiencyScore) : 0;
   }
-  if (category === "careerLegacy") return careerLegacyScore;
+  if (category === "careerLegacy") {
+    return hasCareerLegacy(player) ? careerLegacyScore : 0;
+  }
   if (category === "starPower") return starPowerScore;
   if (category === "peakOverall") {
     const peakOverall = getPeakOverallScore({

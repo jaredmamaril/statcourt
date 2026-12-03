@@ -5,7 +5,7 @@ import {
   type SortValue,
 } from "../../court-data";
 import { getPlayerHeadshot } from "../../player-images";
-import { getPlayerRating } from "../../player-ratings";
+import { getPlayerRating, hasCareerLegacy } from "../../player-ratings";
 import type { PlayerRatingCategory } from "../../player-ratings";
 import PlayerImage from "../../player-image";
 import {
@@ -37,6 +37,10 @@ export function PlayerListRow({
   const teamColor = getTeamColor(player.team);
   const readableTeamColor = getReadableTeamColor(player.team);
   const selectedRating = getPlayerRating(player, selectedSkill);
+  const selectedRatingText =
+    selectedSkill === "careerLegacy" && !hasCareerLegacy(player)
+      ? "—"
+      : selectedRating.toFixed(1);
   const selectedRatingLabel =
     selectedSkill === "careerOverall"
       ? "Career OVR"
@@ -148,7 +152,7 @@ export function PlayerListRow({
               textShadow: `0 0 10px ${teamColor}88`,
             }}
           >
-            {selectedRating.toFixed(1)}
+            {selectedRatingText}
           </span>
 
           <span className="mt-0.5 block font-michroma text-[6px] uppercase leading-none text-white/35 sm:mt-1 sm:text-[7px]">

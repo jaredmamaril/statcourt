@@ -5,6 +5,10 @@ Looks players up by NBA ID (the bundled nba_api static list used by
 import-nba-stats.py doesn't include new rookies) and reuses that script's
 helpers so new rows are built the same way. Run import-player-directory.py first.
 
+New rows get career_legacy and star_power from the same formulas as
+import-career-legacy.py and import-star-power.py (scripts/player_rating_formulas.py),
+so a rookie isn't left on a placeholder until those scripts run again (issue #43).
+
     python -u scripts/import-missing-roster-players.py
 """
 
@@ -16,6 +20,7 @@ from pathlib import Path
 from nba_api.stats.endpoints import playercareerstats
 
 from pipeline_common import get_service_supabase_client
+from player_rating_formulas import compute_ratings, get_award_rows
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
@@ -72,7 +77,7 @@ def percent(value):
     return float(round(helpers.safe_float(value) * 100, 1))
 
 
-def build_player_row(directory_row):
+def build_player_row(directory_row, supabase):
     nba_id = directory_row["nba_id"]
     name = directory_row["name"]
     info = helpers.get_player_info(nba_id)
@@ -110,7 +115,7 @@ def build_player_row(directory_row):
         "position": helpers.infer_position(info["apiPosition"]),
     }
 
-    return {
+    player = {
         "nba_id": nba_id,
         "name": name,
         "team": info["team"],
@@ -127,7 +132,6 @@ def build_player_row(directory_row):
         "three_percent": percent(row["FG3_PCT"]) if row is not None else 0.0,
         "ft_percent": percent(row["FT_PCT"]) if row is not None else 0.0,
         "defense_rating": helpers.estimate_defense_from_box_score(stats),
-        "star_power": helpers.estimate_star_power(stats),
         "height_inches": info["heightInches"],
         "weight_pounds": info["weightPounds"],
         "from_year": info["fromYear"],
@@ -136,6 +140,10 @@ def build_player_row(directory_row):
         "stats_source": "career_totals" if games else "roster_import",
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
+    # Written with the row: nothing else fills these in for a new player.
+    player["career_legacy"], player["star_power"] = compute_ratings(player, get_award_rows(supabase, nba_id))
+
+    return player
 
 
 def main():
@@ -150,10 +158,13 @@ def main():
         name = directory_row["name"]
 
         try:
-            player_row = build_player_row(directory_row)
+            player_row = build_player_row(directory_row, supabase)
             supabase.table("players").upsert(player_row, on_conflict="nba_id").execute()
             added += 1
-            print(f"-- [{index}/{len(missing)}] Added {name} ({player_row['team']}, {player_row['games']} games)")
+            print(
+                f"-- [{index}/{len(missing)}] Added {name} ({player_row['team']}, {player_row['games']} games, "
+                f"legacy {player_row['career_legacy']}, star power {player_row['star_power']})"
+            )
         except Exception as error:
             print(f"-- [{index}/{len(missing)}] Skipped {name}: {error}")
 

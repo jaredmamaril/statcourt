@@ -31,6 +31,7 @@ import PlayerImage from "../../components/player-image";
 import { getPlayerHeadshot } from "../../components/player-images";
 import {
   getCareerLegacyTier,
+  hasCareerLegacy,
   getPlayerRating,
   getStarPowerTier,
   type PlayerRatingCategory,
@@ -163,7 +164,8 @@ export function PlayerProfileClient({
   const overall = player
     ? getPlayerRating(player, ratingCategory, statMode)
     : 0;
-  const careerLegacy = player?.ratings.careerLegacy ?? 0;
+  // Null until the pipeline computes it: shown as "—", not a number.
+  const careerLegacy = player && hasCareerLegacy(player) ? (player.ratings.careerLegacy ?? null) : null;
   const starPower = player?.ratings.starPower ?? 0;
   const ratingBreakdown: {
     label: string;
@@ -513,7 +515,7 @@ export function PlayerProfileClient({
                     />
                     <StatBox
                       label="Legacy"
-                      value={careerLegacy.toFixed(1)}
+                      value={careerLegacy == null ? "—" : careerLegacy.toFixed(1)}
                       color="#EFBF04"
                     />
                     <StatBox
@@ -597,8 +599,12 @@ export function PlayerProfileClient({
                   <div className="mt-2 grid gap-1.5 lg:mt-3 lg:grid-cols-2 lg:gap-2">
                     <InfoCard
                       title="Career Legacy"
-                      value={getCareerLegacyTier(careerLegacy)}
-                      description={`${careerLegacy.toFixed(1)} legacy score`}
+                      value={careerLegacy == null ? "—" : getCareerLegacyTier(careerLegacy)}
+                      description={
+                        careerLegacy == null
+                          ? "Legacy score not computed yet"
+                          : `${careerLegacy.toFixed(1)} legacy score`
+                      }
                       color="#EFBF04"
                     />
                     <InfoCard

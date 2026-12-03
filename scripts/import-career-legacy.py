@@ -5,18 +5,13 @@ import time
 import random
 import os
 from pathlib import Path
-from supabase import create_client
-
-from curl_cffi import requests as cr
-from nba_api.stats.library.http import NBAStatsHTTP
-from nba_api.stats.endpoints import playerawards
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
-session = cr.Session(impersonate="chrome120")
-session.get("https://www.nba.com/stats/", timeout=20)
-NBAStatsHTTP.get_session = lambda self: session
+# No network or nba_api work at import time: import-missing-roster-players.py and
+# backfill-career-legacy.py import this file for calculate_career_legacy.
+_nba_session = None
 
 
 NBA_HEADERS = {
@@ -76,6 +71,8 @@ def load_env_file():
 
 
 def get_supabase_client():
+    from supabase import create_client
+
     load_env_file()
 
     url = os.environ.get("NEXT_PUBLIC_SUPABASE_URL")
@@ -145,6 +142,13 @@ def get_players_to_import(supabase, everyone=False):
 
 
 def get_awards_frame(nba_id):
+    global _nba_session
+    from nba_api.stats.endpoints import playerawards
+    from pipeline_common import configure_nba_session
+
+    if _nba_session is None:
+        _nba_session = configure_nba_session()
+
     result = playerawards.PlayerAwards(
         player_id=nba_id,
         headers=NBA_HEADERS,
@@ -252,6 +256,11 @@ def get_award_profile_from_supabase(supabase, nba_id):
         .execute()
     )
 
+    return get_award_profile_from_rows(response.data)
+
+
+def get_award_profile_from_rows(award_rows):
+    """Counts and seasons from player_awards rows (award_type, season, team_number)."""
     counts = {
         "mvp": 0,
         "finalsMvp": 0,
@@ -278,7 +287,7 @@ def get_award_profile_from_supabase(supabase, nba_id):
         "dpoy": set(),
     }
 
-    for row in response.data:
+    for row in award_rows:
         award_type = row.get("award_type")
         season = normalize_season(row.get("season"))
         team_number = row.get("team_number")

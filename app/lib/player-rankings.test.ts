@@ -174,3 +174,32 @@ describe("share cards use the same active-player rule", () => {
     expect(rankedOnCards).toEqual(rankedOnPage);
   });
 });
+
+// Issue #43: a player whose career legacy the pipeline never computed has no Career
+// Legacy rating, so they're left out of that ranking instead of placed by a default.
+describe("career legacy rankings", () => {
+  const legend = createPlayer("Legend", 25, undefined, {
+    ratings: { defense: 50, starPower: 90, careerLegacy: 95 },
+  });
+  const veteran = createPlayer("Veteran", 10, undefined, {
+    ratings: { defense: 50, starPower: 50, careerLegacy: 24.7 },
+  });
+  const unrated = createPlayer("Unrated Rookie", 15, undefined, {
+    ratings: { defense: 50, starPower: 50 },
+  });
+
+  it("leaves out players without a legacy and keeps the rest in order", () => {
+    expect(
+      rankPlayers([unrated, veteran, legend], "careerLegacy", "career").map((player) => player.name),
+    ).toEqual(["Legend", "Veteran"]);
+  });
+
+  it("gives a missing legacy no rating", () => {
+    expect(getPlayerRating(unrated, "careerLegacy", "career")).toBe(0);
+    expect(getPlayerRating(veteran, "careerLegacy", "career")).toBe(24.7);
+  });
+
+  it("still ranks them in the overall rankings", () => {
+    expect(rankPlayers([unrated, veteran, legend], "careerOverall", "career")).toHaveLength(3);
+  });
+});

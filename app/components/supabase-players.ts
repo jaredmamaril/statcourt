@@ -217,7 +217,8 @@ export function mapSupabasePlayerToPlayer(
     ratings: {
       defense: toNumber(row.defense_rating, 70),
       starPower: toNumber(row.star_power, 40),
-      careerLegacy: toNumber(row.career_legacy, 30),
+      // No default: a legacy the pipeline hasn't computed stays missing ("—", unranked).
+      careerLegacy: toNullableNumber(row.career_legacy) ?? undefined,
     },
     statProfiles,
     rosterStatus: roster?.rosterStatus ?? null,
