@@ -9,7 +9,8 @@ import {
   type SeasonStatRow,
 } from "./player-peak";
 import { rankPlayers } from "./player-rankings";
-import { getShootingRating, getShootingScore, SHOOTING_SAMPLE } from "./shooting-rating";
+import { withSeasonTeamGames } from "./player-season";
+import { getShootingRating, getShootingSample, getShootingScore, SHOOTING_SAMPLE } from "./shooting-rating";
 
 // Career lines close to the real ones (3P%, FT%, attempts per game, volume index).
 const rayAllen = makePlayer(1, "Ray Allen", "G", {
@@ -80,6 +81,33 @@ describe("shooting rating", () => {
     // 3P 50/100 and FT 50/100 -> 50 either way; the index then adds its own part.
     expect(getShootingScore({ ...stats, threePointVolumeIndex: null }, "career")).toBe(50);
     expect(getShootingScore({ ...stats, threePointVolumeIndex: 3.5 }, "career")).toBe(62.5);
+  });
+
+  it("scales the current-mode floors with the season's progress", () => {
+    // 20 team games of 82: 7 games, 25 threes, 13 free throws.
+    expect(getShootingSample("current", 20)).toEqual({ games: 7, minutesPerGame: 15, threeAttempts: 25, freeThrowAttempts: 13 });
+    expect(getShootingSample("current", 90)).toEqual(SHOOTING_SAMPLE.current);
+    expect(getShootingSample("current", null)).toEqual(SHOOTING_SAMPLE.current);
+    expect(getShootingSample("career", 20)).toEqual(SHOOTING_SAMPLE.career);
+
+    // 18 games into a 20-game-old season: rated once the season's progress is known.
+    const early = makePlayer(6, "Early Season", "G", { games: 600, threePercent: 38, ftPercent: 85, threeAttemptsPerGame: 6 }, {
+      current: { games: 18, minutesPerGame: 32, threePercent: 41, ftPercent: 88, threeAttemptsPerGame: 7, freeThrowAttemptsPerGame: 3, threePointVolumeIndex: 2 },
+    });
+    const season = early.statProfiles!.current!.seasonLabel ?? null;
+
+    expect(getPlayerRating(early, "shooting", "current")).toBe(0);
+    expect(getPlayerRating(withSeasonTeamGames(early, season, 20), "shooting", "current")).toBeGreaterThan(0);
+  });
+
+  it("marks only a current profile in the season in progress", () => {
+    const season = laMelo.statProfiles?.current?.seasonLabel ?? null;
+    const active = makePlayer(7, "Active", "G", { games: 300 }, { current: { games: 18 } });
+    const activeSeason = active.statProfiles!.current!.seasonLabel ?? null;
+
+    expect(withSeasonTeamGames(active, activeSeason, 20).statProfiles?.current?.seasonTeamGames).toBe(20);
+    expect(withSeasonTeamGames(active, "2019-20", 20)).toBe(active);
+    expect(withSeasonTeamGames(laMelo, season, 20)).toBe(laMelo);
   });
 
   it("gives the /players Best Shooter the rankings' #1", () => {

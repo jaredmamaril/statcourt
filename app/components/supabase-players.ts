@@ -821,6 +821,33 @@ export async function getNewestSeasonFromSupabase() {
   return (data?.[0] as { season: string } | undefined)?.season ?? null;
 }
 
+// Team rows' games and three-point attempts for some seasons (a traded player's "TOT"
+// row is left out: it repeats his team rows), for the league three-point rate of
+// seasons newer than app/lib/league-three-rates.ts. Throws on errors.
+export async function getSeasonThreeAttemptRows(seasons: readonly string[]) {
+  const rows: { season: string; games: number | null; fg3a: number | null }[] = [];
+
+  if (seasons.length === 0) return rows;
+
+  for (let start = 0; ; start += 1000) {
+    const { data, error } = await supabase
+      .from("player_season_stats")
+      .select("season, games, fg3a")
+      .in("season", [...seasons])
+      .neq("team", "TOT")
+      .order("id")
+      .range(start, start + 999);
+
+    if (error) {
+      throw new Error(error.message);
+    }
+
+    rows.push(...((data ?? []) as typeof rows));
+
+    if ((data ?? []).length < 1000) return rows;
+  }
+}
+
 // Most games any team played in a season (longest single-team stint; "TOT" rows are
 // traded players' totals). Throws on errors, so a peak is never built on a missing
 // minimum. Matches getMaxTeamGamesBySeason over all rows.

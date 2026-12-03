@@ -209,8 +209,12 @@ vi.mock("../../lib/use-user-settings", () => ({
 // The ranked description needs every player; treat that list as cold (unavailable).
 vi.mock("../../components/player-data-source", () => ({
   getAppPlayerShareCardSources: () => Promise.reject(new Error("cold")),
-  // The league three-point rates the all-players peak map uses.
-  getAppLeagueThreeRates: async () => [...leagueThreeRates()],
+}));
+// The league three-point rates the all-players peak map uses (the rest is real, over
+// the database stand-in above).
+vi.mock("../../components/season-context-source", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../components/season-context-source")>()),
+  getCachedLeagueThreeRates: async () => [...leagueThreeRates()],
 }));
 vi.mock("../../components/players/use-compare-slots", () => ({
   useCompareSlots: () => ({

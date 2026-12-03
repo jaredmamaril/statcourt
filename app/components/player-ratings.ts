@@ -1,5 +1,5 @@
 import { normalizeStat, statMaxValues, type Player } from "./court-data";
-import { getStatModeForRating, getStatsByMode } from "../lib/player-stats";
+import { getStatModeForRating, getStatProfile, getStatsByMode } from "../lib/player-stats";
 import { getShootingRating } from "../lib/shooting-rating";
 import { calibrateUntrackedShooting } from "../lib/untracked-shooting";
 
@@ -281,7 +281,13 @@ export function getPlayerRating(
   if (category === "scoring") return toCategoryRating(scoringScore);
   // One formula for the shooting rankings and the /players "Best Shooter"
   // (app/lib/shooting-rating.ts). The overall ratings still use shootingScore above.
-  if (category === "shooting") return getShootingRating(activeStats, statProfileMode);
+  if (category === "shooting") {
+    return getShootingRating(
+      activeStats,
+      statProfileMode,
+      statProfileMode === "current" ? getStatProfile(player, "current")?.seasonTeamGames : null,
+    );
+  }
   if (category === "playmaking") return toCategoryRating(playmakingScore);
   if (category === "rebounding") return toCategoryRating(reboundingScore);
   if (category === "defense") return defenseScore;

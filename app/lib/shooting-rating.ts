@@ -15,7 +15,9 @@ import type { ModeStats } from "./player-stats";
 // relative to each other.
 //
 // Only a real sample is rated: enough games and minutes, and enough three-point and
-// free-throw attempts in total, so a 10-for-15 career from three can't qualify.
+// free-throw attempts in total, so a 10-for-15 career from three can't qualify. In
+// Current mode the floors scale with the season's progress, like the Current Season
+// rule: by the most games any team has played, out of 82 (seasonTeamGames).
 // Players whose threes weren't tracked (before 1979-80) aren't rated.
 
 export type ShootingSample = {
@@ -29,9 +31,31 @@ export const SHOOTING_SAMPLE: Record<PlayerStatProfileMode, ShootingSample> = {
   career: { games: 250, minutesPerGame: 12, threeAttempts: 1000, freeThrowAttempts: 500 },
   // Two seasons.
   peak: { games: 120, minutesPerGame: 18, threeAttempts: 400, freeThrowAttempts: 200 },
-  // The season in progress.
+  // A full season; scaled while the season is in progress (getShootingSample).
   current: { games: 25, minutesPerGame: 15, threeAttempts: 100, freeThrowAttempts: 50 },
 };
+
+const FULL_SEASON_TEAM_GAMES = 82;
+
+// The mode's floors; in Current mode, scaled by the season's progress (seasonTeamGames
+// out of 82), e.g. 20 team games -> 7 games, 25 threes and 13 free throws.
+export function getShootingSample(
+  mode: PlayerStatProfileMode,
+  seasonTeamGames?: number | null,
+): ShootingSample {
+  const sample = SHOOTING_SAMPLE[mode];
+
+  if (mode !== "current" || seasonTeamGames == null) return sample;
+
+  const progress = Math.max(0, Math.min(1, seasonTeamGames / FULL_SEASON_TEAM_GAMES));
+
+  return {
+    games: Math.max(1, Math.ceil(sample.games * progress)),
+    minutesPerGame: sample.minutesPerGame,
+    threeAttempts: Math.ceil(sample.threeAttempts * progress),
+    freeThrowAttempts: Math.ceil(sample.freeThrowAttempts * progress),
+  };
+}
 
 const WEIGHTS = { three: 0.5, freeThrow: 0.25, volume: 0.25 } as const;
 const SCALES = {
@@ -62,8 +86,12 @@ function totalAttempts(perGame: number | null, games: number) {
   return perGame === null ? 0 : perGame * games;
 }
 
-export function hasShootingSample(stats: ShootingStats, mode: PlayerStatProfileMode) {
-  const sample = SHOOTING_SAMPLE[mode];
+export function hasShootingSample(
+  stats: ShootingStats,
+  mode: PlayerStatProfileMode,
+  seasonTeamGames?: number | null,
+) {
+  const sample = getShootingSample(mode, seasonTeamGames);
   const games = stats.games ?? 0;
 
   if (stats.threePercent === null || stats.ftPercent === null) return false;
@@ -77,8 +105,12 @@ export function hasShootingSample(stats: ShootingStats, mode: PlayerStatProfileM
 }
 
 // 0-100 before the rating scale; null when the stats aren't a real sample.
-export function getShootingScore(stats: ShootingStats, mode: PlayerStatProfileMode) {
-  if (!hasShootingSample(stats, mode)) return null;
+export function getShootingScore(
+  stats: ShootingStats,
+  mode: PlayerStatProfileMode,
+  seasonTeamGames?: number | null,
+) {
+  if (!hasShootingSample(stats, mode, seasonTeamGames)) return null;
 
   const three = scale(stats.threePercent ?? 0, SCALES.three);
   const freeThrow = scale(stats.ftPercent ?? 0, SCALES.freeThrow);
@@ -95,8 +127,12 @@ export function getShootingScore(stats: ShootingStats, mode: PlayerStatProfileMo
 }
 
 // The shooting rating (50-100 like the other category ratings), or 0 when unrated.
-export function getShootingRating(stats: ShootingStats, mode: PlayerStatProfileMode) {
-  const score = getShootingScore(stats, mode);
+export function getShootingRating(
+  stats: ShootingStats,
+  mode: PlayerStatProfileMode,
+  seasonTeamGames?: number | null,
+) {
+  const score = getShootingScore(stats, mode, seasonTeamGames);
 
   return score === null ? 0 : Math.max(0, Math.min(100, 50 + score * 0.5));
 }

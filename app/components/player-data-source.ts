@@ -13,7 +13,6 @@ import {
 import {
   createPeakContext,
   findTwoSeasonPeak,
-  getLeagueThreeRates,
   getMaxTeamGamesBySeason,
   withPeakProfile,
 } from "../lib/player-peak";
@@ -22,7 +21,9 @@ import {
   getCurrentRankingMinGames,
   getLatestSeasonLabel,
   getLatestSeasonStartYear,
+  withSeasonTeamGames,
 } from "../lib/player-season";
+import { getCachedLeagueThreeRates, getCurrentSeasonProgress } from "./season-context-source";
 import {
   buildPlayerShareCardSources,
   type PlayerShareCardMode,
@@ -82,23 +83,17 @@ async function getBasePlayers() {
 
 // Every player's two-season peak (app/lib/player-peak.ts), computed once from all
 // season rows and cached for an hour. Player pages, rankings, share cards and OG
-// images all read this one result. Stored as [players.id, peak] pairs, with the league
-// three-point rates by season that the peaks' volume index used (player pages reuse them).
-type TwoSeasonPeaks = {
-  peaks: [number, PlayerStatProfile][];
-  leagueThreeRates: [string, number][];
-};
-
+// images all read this one result. Stored as [players.id, peak] pairs.
 const getCachedTwoSeasonPeaks = unstable_cache(
-  async (): Promise<TwoSeasonPeaks> => {
-    const [base, seasonData] = await Promise.all([
+  async (): Promise<[number, PlayerStatProfile][]> => {
+    const [base, seasonData, leagueThreeRates] = await Promise.all([
       getBasePlayers(),
       getAllSeasonStatRowsByPlayerId(),
+      getCachedLeagueThreeRates(),
     ]);
 
-    if (base.isFallback) return { peaks: [], leagueThreeRates: [] };
+    if (base.isFallback) return [];
 
-    const leagueThreeRates = getLeagueThreeRates(seasonData.rowsByPlayerId.values());
     const context = createPeakContext(
       getMaxTeamGamesBySeason(seasonData.allRows),
       undefined,
@@ -116,9 +111,9 @@ const getCachedTwoSeasonPeaks = unstable_cache(
       if (peak) peaks.push([player.id, peak]);
     }
 
-    return { peaks, leagueThreeRates: [...leagueThreeRates] };
+    return peaks;
   },
-  // v2: peaks carry threePointVolumeIndex, and the entry holds the league rates.
+  // v2: peaks carry threePointVolumeIndex.
   ["statcourt-two-season-peaks-v2"],
   {
     revalidate: 3600,
@@ -132,7 +127,7 @@ let pendingPeakMap: Promise<Map<number, PlayerStatProfile>> | null = null;
 
 function getTwoSeasonPeakMap() {
   pendingPeakMap ??= getCachedTwoSeasonPeaks()
-    .then(({ peaks }) => new Map(peaks))
+    .then((entries) => new Map(entries))
     .finally(() => {
       pendingPeakMap = null;
     });
@@ -140,15 +135,21 @@ function getTwoSeasonPeakMap() {
   return pendingPeakMap;
 }
 
-// League three-point attempts per player-game by season, for one player's peak volume
-// index on server-rendered player pages (the same rates the peak map used).
-export async function getAppLeagueThreeRates() {
-  return (await getCachedTwoSeasonPeaks()).leagueThreeRates;
-}
+type SeasonProgress = Awaited<ReturnType<typeof getCurrentSeasonProgress>>;
 
-function withPeaks(players: Player[], peakMap: Map<number, PlayerStatProfile>) {
+// Each player's two-season peak, and the in-progress season's team games on current
+// profiles (for the current-mode shooting floors).
+function withPeaks(
+  players: Player[],
+  peakMap: Map<number, PlayerStatProfile>,
+  progress: SeasonProgress,
+) {
   return players.map((player) =>
-    withPeakProfile(player, peakMap.get(player.id) ?? null),
+    withSeasonTeamGames(
+      withPeakProfile(player, peakMap.get(player.id) ?? null),
+      progress.season,
+      progress.maxTeamGames,
+    ),
   );
 }
 
@@ -167,9 +168,11 @@ export async function getAppPlayerPage(page: number, limit: number) {
   // fallback players, so failures are only surfaced when they are.
   const peakMapPromise = getTwoSeasonPeakMap();
   const countPromise = getCachedPlayerCount();
+  const progressPromise = getCurrentSeasonProgress();
 
   peakMapPromise.catch(() => {});
   countPromise.catch(() => {});
+  progressPromise.catch(() => {});
 
   const result = await getCachedSupabasePlayerPage(page, limit);
 
@@ -177,10 +180,10 @@ export async function getAppPlayerPage(page: number, limit: number) {
     return { players: result.players, total: null, hasMore: result.hasMore };
   }
 
-  const [peakMap, total] = await Promise.all([peakMapPromise, countPromise]);
+  const [peakMap, total, progress] = await Promise.all([peakMapPromise, countPromise, progressPromise]);
 
   return {
-    players: withPeaks(result.players, peakMap),
+    players: withPeaks(result.players, peakMap, progress),
     total,
     hasMore: result.hasMore,
   };
@@ -192,14 +195,16 @@ export async function getAppPlayers() {
   }
 
   const peakMapPromise = getTwoSeasonPeakMap();
+  const progressPromise = getCurrentSeasonProgress();
 
   peakMapPromise.catch(() => {});
+  progressPromise.catch(() => {});
 
   const base = await getBasePlayers();
 
   return base.isFallback
     ? base.players
-    : withPeaks(base.players, await peakMapPromise);
+    : withPeaks(base.players, await peakMapPromise, await progressPromise);
 }
 
 // Current Season ranking rules from the data: the newest season, the most games any

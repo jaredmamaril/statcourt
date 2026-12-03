@@ -209,6 +209,26 @@ export function isEligibleForCurrentRankings(
   );
 }
 
+// Marks the player's current profile with how far its season has gone (the most games
+// any team has played), when that profile is the season in progress. Other players are
+// returned unchanged.
+export function withSeasonTeamGames<T extends SeasonSource>(
+  player: T,
+  season: string | null,
+  maxTeamGames: number | null,
+): T {
+  const current = player.statProfiles?.current;
+
+  if (!current || !season || maxTeamGames == null || current.seasonLabel !== season) {
+    return player;
+  }
+
+  return {
+    ...player,
+    statProfiles: { ...player.statProfiles, current: { ...current, seasonTeamGames: maxTeamGames } },
+  };
+}
+
 // Players ranked in Current Season mode. Without season data (the built-in fallback
 // players) the list is returned unchanged.
 export function filterCurrentSeasonPlayers<T extends SeasonSource>(

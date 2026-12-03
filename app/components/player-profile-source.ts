@@ -4,14 +4,17 @@ import { cache } from "react";
 import { unstable_cache } from "next/cache";
 import { players as localPlayers, type Player } from "./court-data";
 import {
-  getNewestSeasonFromSupabase,
-  getSeasonMaxTeamGamesStrict,
   getSeasonStatRowsForPlayer,
   getSupabasePlayerById,
   getSupabasePlayerSlugIndex,
 } from "./supabase-players";
-import { getAppLeagueThreeRates } from "./player-data-source";
+import {
+  getCachedLeagueThreeRates,
+  getCachedNewestSeason,
+  getCachedSeasonMaxTeamGames,
+} from "./season-context-source";
 import { createPeakContext, withTwoSeasonPeak } from "../lib/player-peak";
+import { withSeasonTeamGames } from "../lib/player-season";
 import { matchPlayerSlug, type PlayerSlugMatch } from "../lib/player-slug";
 
 // One player for the server-rendered player page, without loading every player.
@@ -28,25 +31,13 @@ const getCachedPlayerSlugIndex = unstable_cache(
   cacheOptions,
 );
 
-const getCachedNewestSeason = unstable_cache(
-  async () => getNewestSeasonFromSupabase(),
-  ["statcourt-newest-season-v1"],
-  cacheOptions,
-);
-
-const getCachedSeasonMaxTeamGames = unstable_cache(
-  async (season: string) => getSeasonMaxTeamGamesStrict(season),
-  ["statcourt-season-max-team-games-v1"],
-  cacheOptions,
-);
-
 const getCachedPlayerProfile = unstable_cache(
   async (playerId: number, nbaId: number | null): Promise<Player | null> => {
     const [player, seasonRows, currentSeason, leagueThreeRates] = await Promise.all([
       getSupabasePlayerById(playerId, nbaId),
       getSeasonStatRowsForPlayer(playerId),
       getCachedNewestSeason(),
-      getAppLeagueThreeRates(),
+      getCachedLeagueThreeRates(),
     ]);
 
     if (!player) return null;
@@ -61,9 +52,17 @@ const getCachedPlayerProfile = unstable_cache(
       leagueThreeRates,
     );
 
-    return withTwoSeasonPeak(player, seasonRows, context);
+    // The newest season's team games are already loaded when he played in it.
+    const currentTeamGames = maxTeamGames.find(([season]) => season === currentSeason)?.[1] ?? null;
+
+    return withSeasonTeamGames(
+      withTwoSeasonPeak(player, seasonRows, context),
+      currentSeason,
+      currentTeamGames,
+    );
   },
-  // v3: profiles and the peak carry threePointVolumeIndex.
+  // v3: profiles and the peak carry threePointVolumeIndex; current profiles in the
+  // season in progress carry seasonTeamGames.
   ["statcourt-player-profile-v3"],
   cacheOptions,
 );
