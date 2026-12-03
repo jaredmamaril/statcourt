@@ -278,7 +278,7 @@ export function DatabaseSnapshot({
         <div className="mb-4">
           <SnapshotMetricLabel
             label="Best Shooter"
-            tooltip="Top qualified shooting profile using three-point percentage, free-throw percentage, scoring volume, and games played."
+            tooltip="Number one in the career shooting rankings: three-point and free-throw accuracy plus three-point volume for the era, among players with a full career sample."
           />
           <p className="text-[10px] text-[#22C55E]/80">{bestShooterName}</p>
         </div>

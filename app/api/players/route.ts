@@ -35,7 +35,12 @@ function getPositiveIntegerParam(
   return Math.min(parsedValue, max);
 }
 
-function serializeStatProfile(profile: PlayerStatProfile | undefined) {
+// Every PlayerStatProfile field (Required<> makes a new field a type error until it's
+// added here): the pages rank with these, so a dropped field changes their results
+// (without threePointVolumeIndex the /players Best Shooter disagreed with the server).
+function serializeStatProfile(
+  profile: PlayerStatProfile | undefined,
+): Required<PlayerStatProfile> | undefined {
   if (!profile) return undefined;
 
   return {
@@ -54,6 +59,8 @@ function serializeStatProfile(profile: PlayerStatProfile | undefined) {
     threeMadePerGame: profile.threeMadePerGame ?? null,
     threeAttemptsPerGame: profile.threeAttemptsPerGame ?? null,
     freeThrowAttemptsPerGame: profile.freeThrowAttemptsPerGame ?? null,
+    threePointVolumeIndex: profile.threePointVolumeIndex ?? null,
+    seasonTeamGames: profile.seasonTeamGames ?? null,
   };
 }
 
