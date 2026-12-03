@@ -100,15 +100,11 @@ export function searchReason(args: Args, row: ResultRow, rank: number) {
   const minimums = args.minimums && typeof args.minimums === "object" ? Object.keys(args.minimums) : [];
   // The stat the search is about: the sort, else its first threshold.
   const stat = sortBy !== "overall" ? sortBy : minimums[0];
-  const group = POSITION_GROUPS[text(args.position) ?? ""] ?? "players";
   const mode = text(args.mode) ?? "career";
   const value = stat ? statText(stat, row.stats[stat]) : null;
   const when = row.season ? `in ${row.season}` : MODE_LABELS[mode];
   const main = value ? `${value} ${when}` : null;
-  const ranking =
-    sortBy === "overall"
-      ? `#${rank} by overall rating among ${group}${bySeason ? eraLabel(args) : ""}`
-      : `#${rank} among ${group}${bySeason ? eraLabel(args) : ""}`;
+  const ranking = `#${rank}${sortBy === "overall" ? " by overall rating" : ""}${amongGroup(args, bySeason ? eraLabel(args) : "")}`;
 
   return fit(main, ranking);
 }
@@ -116,10 +112,19 @@ export function searchReason(args: Args, row: ResultRow, rank: number) {
 export function rankingReason(args: Args, row: ResultRow) {
   const category = CATEGORY_LABELS[text(args.category) ?? ""] ?? "overall";
   const mode = text(args.mode) ?? "career";
-  const group = POSITION_GROUPS[text(args.position) ?? ""] ?? "players";
   const where = mode === "current" ? "this season's" : mode;
 
-  return fit(null, `#${row.rank} in ${where} ${category} rankings among ${group}`);
+  return fit(null, `#${row.rank} in ${where} ${category} rankings${amongGroup(args, "")}`);
+}
+
+// " among guards since 2010-11"; " among players since 2010-11" with an era but no
+// position; nothing without either ("#2 in career shooting rankings").
+function amongGroup(args: Args, era: string) {
+  const position = POSITION_GROUPS[text(args.position) ?? ""];
+
+  if (position) return ` among ${position}${era}`;
+
+  return era ? ` among players${era}` : "";
 }
 
 // The fast-path answer for the model's first response, or null when it should take the

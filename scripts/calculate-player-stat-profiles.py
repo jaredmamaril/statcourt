@@ -27,6 +27,7 @@ from career_totals import (
     TOTAL_COLUMNS,
     build_player_profiles,
     has_totals,
+    league_three_rates,
     player_career_columns,
 )
 from pipeline_common import get_public_supabase_client, get_service_supabase_client
@@ -155,6 +156,11 @@ def calculate_profiles(args):
         if row.get("nba_id") is not None:
             season_rows_by_nba_id[row["nba_id"]].append(row)
 
+    # League 3PA per player-game by season, from every player's seasons, for each
+    # profile's three_point_volume_index (era-relative volume for the shooting rating).
+    league_rates = league_three_rates(season_rows_by_nba_id.values())
+    print(f"-- League three-point rates for {len(league_rates)} seasons")
+
     profiles_to_upsert = []
     rebuilt = 0
     rebuilt_profiles = {}
@@ -176,7 +182,7 @@ def calculate_profiles(args):
             not_backfilled.append(player["name"])
             continue
 
-        profiles = build_player_profiles(player, rows)
+        profiles = build_player_profiles(player, rows, league_rates)
 
         if not profiles:
             no_rows.append(player["name"])

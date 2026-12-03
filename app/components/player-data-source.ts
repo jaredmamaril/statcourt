@@ -13,6 +13,7 @@ import {
 import {
   createPeakContext,
   findTwoSeasonPeak,
+  getLeagueThreeRates,
   getMaxTeamGamesBySeason,
   withPeakProfile,
 } from "../lib/player-peak";
@@ -39,7 +40,8 @@ const getCachedSupabasePlayerPage = unstable_cache(
     // Built-in fallback players (Supabase unavailable) have no season data.
     return { ...result, isFallback: result.players === localPlayers };
   },
-  ["statcourt-public-players-v5"],
+  // v6: stat profiles carry three_point_volume_index.
+  ["statcourt-public-players-v6"],
   {
     revalidate: 3600,
     tags: ["statcourt-public-players"],
@@ -80,17 +82,28 @@ async function getBasePlayers() {
 
 // Every player's two-season peak (app/lib/player-peak.ts), computed once from all
 // season rows and cached for an hour. Player pages, rankings, share cards and OG
-// images all read this one result. Stored as [players.id, peak] pairs.
+// images all read this one result. Stored as [players.id, peak] pairs, with the league
+// three-point rates by season that the peaks' volume index used (player pages reuse them).
+type TwoSeasonPeaks = {
+  peaks: [number, PlayerStatProfile][];
+  leagueThreeRates: [string, number][];
+};
+
 const getCachedTwoSeasonPeaks = unstable_cache(
-  async (): Promise<[number, PlayerStatProfile][]> => {
+  async (): Promise<TwoSeasonPeaks> => {
     const [base, seasonData] = await Promise.all([
       getBasePlayers(),
       getAllSeasonStatRowsByPlayerId(),
     ]);
 
-    if (base.isFallback) return [];
+    if (base.isFallback) return { peaks: [], leagueThreeRates: [] };
 
-    const context = createPeakContext(getMaxTeamGamesBySeason(seasonData.allRows));
+    const leagueThreeRates = getLeagueThreeRates(seasonData.rowsByPlayerId.values());
+    const context = createPeakContext(
+      getMaxTeamGamesBySeason(seasonData.allRows),
+      undefined,
+      leagueThreeRates,
+    );
     const peaks: [number, PlayerStatProfile][] = [];
 
     for (const player of base.players) {
@@ -103,9 +116,10 @@ const getCachedTwoSeasonPeaks = unstable_cache(
       if (peak) peaks.push([player.id, peak]);
     }
 
-    return peaks;
+    return { peaks, leagueThreeRates: [...leagueThreeRates] };
   },
-  ["statcourt-two-season-peaks-v1"],
+  // v2: peaks carry threePointVolumeIndex, and the entry holds the league rates.
+  ["statcourt-two-season-peaks-v2"],
   {
     revalidate: 3600,
     tags: ["statcourt-public-players"],
@@ -118,12 +132,18 @@ let pendingPeakMap: Promise<Map<number, PlayerStatProfile>> | null = null;
 
 function getTwoSeasonPeakMap() {
   pendingPeakMap ??= getCachedTwoSeasonPeaks()
-    .then((entries) => new Map(entries))
+    .then(({ peaks }) => new Map(peaks))
     .finally(() => {
       pendingPeakMap = null;
     });
 
   return pendingPeakMap;
+}
+
+// League three-point attempts per player-game by season, for one player's peak volume
+// index on server-rendered player pages (the same rates the peak map used).
+export async function getAppLeagueThreeRates() {
+  return (await getCachedTwoSeasonPeaks()).leagueThreeRates;
 }
 
 function withPeaks(players: Player[], peakMap: Map<number, PlayerStatProfile>) {
@@ -220,7 +240,8 @@ const getCachedCurrentSeasonPlayers = unstable_cache(
       maxTeamGames: rules.maxTeamGames,
     });
   },
-  ["statcourt-current-season-players-v5"],
+  // v6: stat profiles carry three_point_volume_index.
+  ["statcourt-current-season-players-v6"],
   {
     revalidate: 3600,
     tags: ["statcourt-public-players"],

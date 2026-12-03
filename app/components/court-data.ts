@@ -315,6 +315,9 @@ export type PlayerStatProfile = {
   threeMadePerGame?: number | null;
   threeAttemptsPerGame?: number | null;
   freeThrowAttemptsPerGame?: number | null;
+  // Three-point attempts / an average player's over the same seasons and games
+  // (1.0 = league average for the era); era-relative volume for the shooting rating.
+  threePointVolumeIndex?: number | null;
 };
 
 export type PlayerStatProfiles = Partial<

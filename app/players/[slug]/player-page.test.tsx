@@ -5,6 +5,7 @@ import { getPlayerRating } from "../../components/player-ratings";
 import {
   createPeakContext,
   findTwoSeasonPeak,
+  getLeagueThreeRates,
   getMaxTeamGamesBySeason,
   type SeasonStatRow,
 } from "../../lib/player-peak";
@@ -208,6 +209,8 @@ vi.mock("../../lib/use-user-settings", () => ({
 // The ranked description needs every player; treat that list as cold (unavailable).
 vi.mock("../../components/player-data-source", () => ({
   getAppPlayerShareCardSources: () => Promise.reject(new Error("cold")),
+  // The league three-point rates the all-players peak map uses.
+  getAppLeagueThreeRates: async () => [...leagueThreeRates()],
 }));
 vi.mock("../../components/players/use-compare-slots", () => ({
   useCompareSlots: () => ({
@@ -228,7 +231,11 @@ beforeEach(() => {
   userSettings.isLoadingSettings = true;
 });
 
-const mapContext = createPeakContext(getMaxTeamGamesBySeason(ALL_ROWS));
+function leagueThreeRates() {
+  return getLeagueThreeRates(FIXTURES.map((fixture) => fixture.seasons));
+}
+
+const mapContext = createPeakContext(getMaxTeamGamesBySeason(ALL_ROWS), undefined, leagueThreeRates());
 
 describe("per-player peak", () => {
   it("matches the all-players peak map for every player", async () => {

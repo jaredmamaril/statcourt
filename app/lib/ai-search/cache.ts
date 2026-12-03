@@ -18,12 +18,16 @@ function getRedisConfig() {
   return url && token ? { url: url.replace(/\/$/, ""), token } : null;
 }
 
+// Bump when the same query would get different results without a prompt or tool
+// change, e.g. a rating formula the tools rank by (d2: the shooting rating).
+export const AI_SEARCH_DATA_VERSION = "d2";
+
 export function getAiSearchCacheKey(normalizedQuery: string) {
   const hash = createHash("sha256")
-    .update(`${AI_SEARCH_MODEL}\n${AI_SEARCH_PROMPT_VERSION}\n${normalizedQuery}`)
+    .update(`${AI_SEARCH_MODEL}\n${AI_SEARCH_PROMPT_VERSION}\n${AI_SEARCH_DATA_VERSION}\n${normalizedQuery}`)
     .digest("hex");
 
-  return `statcourt:ai-search:${AI_SEARCH_PROMPT_VERSION}:${hash}`;
+  return `statcourt:ai-search:${AI_SEARCH_PROMPT_VERSION}:${AI_SEARCH_DATA_VERSION}:${hash}`;
 }
 
 async function redis(command: (string | number)[]) {

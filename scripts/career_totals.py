@@ -211,18 +211,70 @@ def consolidate_seasons(rows):
     return sorted(seasons, key=lambda entry: entry["season_year"])
 
 
-def build_profile(player, seasons, profile_type, season_label):
+def league_three_rates(season_rows_by_player):
+    """League three-point attempts per player-game, by season: every player's
+    consolidated season (TOT for traded seasons), counting only seasons where threes
+    were tracked. {season: rate}."""
+    attempts = defaultdict(float)
+    games = defaultdict(int)
+
+    for rows in season_rows_by_player:
+        for season in consolidate_seasons(rows):
+            tracked = [row for row in season["rows"] if row.get("fg3a") is not None]
+
+            if not tracked:
+                continue
+
+            attempts[season["season"]] += sum(row["fg3a"] for row in tracked)
+            games[season["season"]] += sum(row.get("games") or 0 for row in tracked)
+
+    return {season: attempts[season] / games[season] for season in attempts if games[season] > 0}
+
+
+def three_point_volume_index(seasons, league_rates):
+    """The seasons' three-point attempts / what an average player attempted over the
+    same seasons and games (1.0 = league average for the era). None without tracked
+    threes or league rates."""
+    if not league_rates:
+        return None
+
+    attempts = 0
+    expected = 0.0
+
+    for season in seasons:
+        tracked = [row for row in season["rows"] if row.get("fg3a") is not None]
+        rate = league_rates.get(season["season"])
+
+        if not tracked or not rate:
+            continue
+
+        attempts += sum(row["fg3a"] for row in tracked)
+        expected += sum(row.get("games") or 0 for row in tracked) * rate
+
+    if expected <= 0:
+        return None
+
+    return float(Decimal(str(attempts / expected)).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP))
+
+
+def build_profile(player, seasons, profile_type, season_label, league_rates=None):
     """A player_stat_profiles row for a list of consolidated seasons."""
     rows = [row for season in seasons for row in season["rows"]]
     stats = combine_stats(rows)
-
-    return {
+    profile = {
         "player_id": player["id"],
         "nba_id": player["nba_id"],
         "profile_type": profile_type,
         "season_label": season_label,
         **stats,
     }
+
+    # Only when league rates are given, so callers without them write the same row
+    # as before (the column may not exist yet).
+    if league_rates is not None:
+        profile["three_point_volume_index"] = three_point_volume_index(seasons, league_rates)
+
+    return profile
 
 
 def player_career_columns(career_profile):
@@ -248,7 +300,7 @@ def peak_score(profile):
     )
 
 
-def find_peak_profile(player, seasons):
+def find_peak_profile(player, seasons, league_rates=None):
     if not seasons:
         return None
 
@@ -270,7 +322,7 @@ def find_peak_profile(player, seasons):
 
         start, end = window[0]["season"], window[-1]["season"]
         profile = build_profile(
-            player, window, "peak", start if start == end else f"{start} to {end}"
+            player, window, "peak", start if start == end else f"{start} to {end}", league_rates
         )
         score = peak_score(profile)
 
@@ -285,11 +337,12 @@ def find_peak_profile(player, seasons):
         seasons, key=lambda season: peak_score(combine_stats(season["rows"]))
     )
 
-    return build_profile(player, [best_single], "peak", best_single["season"])
+    return build_profile(player, [best_single], "peak", best_single["season"], league_rates)
 
 
-def build_player_profiles(player, season_rows):
-    """Career, peak and current profiles for one player, or None without seasons."""
+def build_player_profiles(player, season_rows, league_rates=None):
+    """Career, peak and current profiles for one player, or None without seasons.
+    With league_rates (league_three_rates), each also gets three_point_volume_index."""
     seasons = consolidate_seasons(season_rows)
 
     if not seasons:
@@ -298,7 +351,7 @@ def build_player_profiles(player, season_rows):
     latest = seasons[-1]
 
     return {
-        "career": build_profile(player, seasons, "career", "Career"),
-        "peak": find_peak_profile(player, seasons),
-        "current": build_profile(player, [latest], "current", latest["season"]),
+        "career": build_profile(player, seasons, "career", "Career", league_rates),
+        "peak": find_peak_profile(player, seasons, league_rates),
+        "current": build_profile(player, [latest], "current", latest["season"], league_rates),
     }

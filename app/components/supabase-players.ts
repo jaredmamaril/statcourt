@@ -56,6 +56,7 @@ export type SupabasePlayerStatProfileRow = {
   three_made_per_game: number | null;
   three_attempts_per_game: number | null;
   free_throw_attempts_per_game: number | null;
+  three_point_volume_index: number | null;
 };
 
 const PLAYER_SELECT_COLUMNS = [
@@ -255,6 +256,7 @@ function mapSupabaseProfileToPlayerProfile(
     threeMadePerGame: toNullableNumber(row.three_made_per_game),
     threeAttemptsPerGame: toNullableNumber(row.three_attempts_per_game),
     freeThrowAttemptsPerGame: toNullableNumber(row.free_throw_attempts_per_game),
+    threePointVolumeIndex: toNullableNumber(row.three_point_volume_index),
   };
 }
 
@@ -411,7 +413,7 @@ async function getSupabasePlayerProfiles(players: SupabasePlayerRow[]) {
     const { data, error } = await supabase
       .from("player_stat_profiles")
       .select(
-        "player_id, nba_id, profile_type, season_label, games, minutes_per_game, ppg, rpg, apg, spg, bpg, fg_percent, three_percent, ft_percent, three_made_per_game, three_attempts_per_game, free_throw_attempts_per_game",
+        "player_id, nba_id, profile_type, season_label, games, minutes_per_game, ppg, rpg, apg, spg, bpg, fg_percent, three_percent, ft_percent, three_made_per_game, three_attempts_per_game, free_throw_attempts_per_game, three_point_volume_index",
       )
       .in("player_id", batchIds);
 
@@ -451,7 +453,7 @@ async function getSupabasePlayerProfiles(players: SupabasePlayerRow[]) {
     const { data, error } = await supabase
       .from("player_stat_profiles")
       .select(
-        "player_id, nba_id, profile_type, season_label, games, minutes_per_game, ppg, rpg, apg, spg, bpg, fg_percent, three_percent, ft_percent, three_made_per_game, three_attempts_per_game, free_throw_attempts_per_game",
+        "player_id, nba_id, profile_type, season_label, games, minutes_per_game, ppg, rpg, apg, spg, bpg, fg_percent, three_percent, ft_percent, three_made_per_game, three_attempts_per_game, free_throw_attempts_per_game, three_point_volume_index",
       )
       .in("nba_id", batchNbaIds);
 

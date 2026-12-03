@@ -21,6 +21,7 @@ const {
   REFUSAL_MESSAGE,
   RESTING_MESSAGE,
 } = await import("@/app/lib/ai-search/search");
+const { AI_SEARCH_DATA_VERSION } = await import("@/app/lib/ai-search/cache");
 
 // --- An in-memory stand-in for the Upstash REST pipeline -------------------------------
 
@@ -128,7 +129,7 @@ describe("POST /api/ai-search", () => {
     const cacheEntries = [...store].filter(([key]) => key.startsWith("statcourt:ai-search:"));
     expect(cacheEntries).toHaveLength(1);
     expect(cacheEntries[0][0]).toBe(
-      `statcourt:ai-search:${AI_SEARCH_PROMPT_VERSION}:${cacheEntries[0][0].split(":").at(-1)}`,
+      `statcourt:ai-search:${AI_SEARCH_PROMPT_VERSION}:${AI_SEARCH_DATA_VERSION}:${cacheEntries[0][0].split(":").at(-1)}`,
     );
     expect(cacheEntries[0][0]).toMatch(/:[0-9a-f]{64}$/);
     expect(JSON.stringify(cacheEntries).toLowerCase()).not.toContain("shooters");

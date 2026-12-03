@@ -10,6 +10,7 @@ import {
   getSupabasePlayerById,
   getSupabasePlayerSlugIndex,
 } from "./supabase-players";
+import { getAppLeagueThreeRates } from "./player-data-source";
 import { createPeakContext, withTwoSeasonPeak } from "../lib/player-peak";
 import { matchPlayerSlug, type PlayerSlugMatch } from "../lib/player-slug";
 
@@ -41,10 +42,11 @@ const getCachedSeasonMaxTeamGames = unstable_cache(
 
 const getCachedPlayerProfile = unstable_cache(
   async (playerId: number, nbaId: number | null): Promise<Player | null> => {
-    const [player, seasonRows, currentSeason] = await Promise.all([
+    const [player, seasonRows, currentSeason, leagueThreeRates] = await Promise.all([
       getSupabasePlayerById(playerId, nbaId),
       getSeasonStatRowsForPlayer(playerId),
       getCachedNewestSeason(),
+      getAppLeagueThreeRates(),
     ]);
 
     if (!player) return null;
@@ -56,11 +58,13 @@ const getCachedPlayerProfile = unstable_cache(
     const context = createPeakContext(
       maxTeamGames.filter(([, games]) => games > 0),
       currentSeason,
+      leagueThreeRates,
     );
 
     return withTwoSeasonPeak(player, seasonRows, context);
   },
-  ["statcourt-player-profile-v2"],
+  // v3: profiles and the peak carry threePointVolumeIndex.
+  ["statcourt-player-profile-v3"],
   cacheOptions,
 );
 

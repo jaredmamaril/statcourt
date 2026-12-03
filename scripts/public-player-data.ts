@@ -8,7 +8,7 @@ import type { SeasonStatRow } from "../app/lib/player-peak";
 const PAGE = 1000;
 const TOTALS = ["minutes", "pts", "reb", "ast", "stl", "blk", "fgm", "fga", "fg3m", "fg3a", "ftm", "fta"] as const;
 const PROFILE_COLUMNS =
-  "player_id,profile_type,season_label,games,minutes_per_game,ppg,rpg,apg,spg,bpg,fg_percent,three_percent,ft_percent,three_made_per_game,three_attempts_per_game,free_throw_attempts_per_game";
+  "player_id,profile_type,season_label,games,minutes_per_game,ppg,rpg,apg,spg,bpg,fg_percent,three_percent,ft_percent,three_made_per_game,three_attempts_per_game,free_throw_attempts_per_game,three_point_volume_index";
 
 // Raw PostgREST rows (untyped JSON), mapped to app types below.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -72,6 +72,7 @@ export function toProfile(row: Row | undefined): PlayerStatProfile | undefined {
     threeMadePerGame: nullable(row.three_made_per_game),
     threeAttemptsPerGame: nullable(row.three_attempts_per_game),
     freeThrowAttemptsPerGame: nullable(row.free_throw_attempts_per_game),
+    threePointVolumeIndex: nullable(row.three_point_volume_index),
   };
 }
 

@@ -1,5 +1,6 @@
 import { normalizeStat, statMaxValues, type Player } from "./court-data";
 import { getStatModeForRating, getStatsByMode } from "../lib/player-stats";
+import { getShootingRating } from "../lib/shooting-rating";
 import { calibrateUntrackedShooting } from "../lib/untracked-shooting";
 
 export type PlayerRatingCategory =
@@ -98,7 +99,6 @@ function getStatsForCategory(
 function getProfileMinimums(statProfileMode: PlayerStatProfileMode) {
   if (statProfileMode === "career") {
     return {
-      shootingGames: 250,
       efficiencyGames: 250,
       minutesPerGame: 12,
     };
@@ -106,14 +106,12 @@ function getProfileMinimums(statProfileMode: PlayerStatProfileMode) {
 
   if (statProfileMode === "peak") {
     return {
-      shootingGames: 120,
       efficiencyGames: 120,
       minutesPerGame: 18,
     };
   }
 
   return {
-    shootingGames: 25,
     efficiencyGames: 25,
     minutesPerGame: 15,
   };
@@ -132,44 +130,6 @@ function hasEnoughSample(
     minutesPerGame == null || safeNumber(minutesPerGame, 0) >= minimumMinutes;
 
   return hasEnoughGames && hasEnoughMinutes;
-}
-
-function hasRealShootingProfile(
-  stats: {
-    games?: number | null;
-    minutesPerGame?: number | null;
-    ppg?: number | null;
-    threePercent?: number | null;
-    ftPercent?: number | null;
-    threeAttemptsPerGame?: number | null;
-  },
-  statProfileMode: PlayerStatProfileMode,
-) {
-  const minimums = getProfileMinimums(statProfileMode);
-  const hasSample = hasEnoughSample(
-    stats,
-    minimums.shootingGames,
-    minimums.minutesPerGame,
-  );
-
-  if (!hasSample) return false;
-
-  const threePercent = safeNumber(stats.threePercent, 0);
-  const ftPercent = safeNumber(stats.ftPercent, 0);
-  const threeAttemptsPerGame = stats.threeAttemptsPerGame;
-
-  if (threeAttemptsPerGame == null) {
-    return false;
-  }
-
-  const minimumThreeAttempts =
-    statProfileMode === "career" ? 1.5 : statProfileMode === "peak" ? 3 : 3.5;
-
-  return (
-    safeNumber(threeAttemptsPerGame, 0) >= minimumThreeAttempts &&
-    threePercent >= 32 &&
-    ftPercent >= 65
-  );
 }
 
 function hasRealEfficiencyProfile(
@@ -199,36 +159,6 @@ function hasRealEfficiencyProfile(
     safeNumber(stats.fgPercent, 0) >= 42 &&
     safeNumber(stats.ftPercent, 0) >= 50
   );
-}
-
-function hasStableShootingHistory(
-  player: Player,
-  activeStats: {
-    ppg?: number | null;
-    threePercent?: number | null;
-    ftPercent?: number | null;
-  },
-) {
-  const careerStats = getStatsByMode(player, "career");
-  const careerThreePercent = safeNumber(careerStats.threePercent, 0);
-  const careerFtPercent = safeNumber(careerStats.ftPercent, 0);
-  const activePpg = safeNumber(activeStats.ppg, 0);
-  const activeThreePercent = safeNumber(activeStats.threePercent, 0);
-  const activeFtPercent = safeNumber(activeStats.ftPercent, 0);
-
-  if (careerThreePercent >= 34 && careerFtPercent >= 72) {
-    return true;
-  }
-
-  if (
-    careerThreePercent >= 32 &&
-    careerFtPercent >= 78 &&
-    activeThreePercent >= 36
-  ) {
-    return true;
-  }
-
-  return activePpg >= 18 && activeThreePercent >= 36 && activeFtPercent >= 78;
 }
 
 type ShootingStats = {
@@ -343,20 +273,15 @@ export function getPlayerRating(
   const starPowerScore = safeNumber(player.ratings.starPower, 40);
   const careerLegacyScore = safeNumber(player.ratings.careerLegacy, 30);
 
-  const qualifiesForShootingRating = hasRealShootingProfile(
-    activeStats,
-    statProfileMode,
-  ) && hasStableShootingHistory(player, activeStats);
-
   const qualifiesForEfficiencyRating = hasRealEfficiencyProfile(
     activeStats,
     statProfileMode,
   );
 
   if (category === "scoring") return toCategoryRating(scoringScore);
-  if (category === "shooting") {
-    return qualifiesForShootingRating ? toCategoryRating(shootingScore) : 0;
-  }
+  // One formula for the shooting rankings and the /players "Best Shooter"
+  // (app/lib/shooting-rating.ts). The overall ratings still use shootingScore above.
+  if (category === "shooting") return getShootingRating(activeStats, statProfileMode);
   if (category === "playmaking") return toCategoryRating(playmakingScore);
   if (category === "rebounding") return toCategoryRating(reboundingScore);
   if (category === "defense") return defenseScore;

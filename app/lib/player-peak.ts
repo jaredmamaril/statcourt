@@ -119,6 +119,9 @@ export type PeakContext = {
   maxTeamGamesBySeason: ReadonlyMap<string, number>;
   // The newest season in the data, which is still in progress.
   currentSeason: string | null;
+  // League three-point attempts per player-game by season (getLeagueThreeRates), for
+  // the peak's era-relative volume. Without it the peak has no volume index.
+  leagueThreeRates?: ReadonlyMap<string, number>;
 };
 
 function toNumber(value: number | null | undefined) {
@@ -379,6 +382,7 @@ export function findTwoSeasonPeak(
 ): PlayerStatProfile | null {
   const qualifying = getQualifyingSeasons(consolidateSeasons(rows), context);
   let best: PlayerStatProfile | null = null;
+  let bestSeasons: PlayerSeason[] = [];
   let bestRating = -Infinity;
 
   for (let index = 0; index + 1 < qualifying.length; index += 1) {
@@ -389,11 +393,84 @@ export function findTwoSeasonPeak(
 
     if (rating > bestRating) {
       best = candidate;
+      bestSeasons = [qualifying[index], qualifying[index + 1]];
       bestRating = rating;
     }
   }
 
-  return best;
+  if (!best) return null;
+
+  // The index doesn't affect which pair is the peak (peak overall doesn't use it).
+  return {
+    ...best,
+    threePointVolumeIndex: getThreePointVolumeIndex(bestSeasons, context.leagueThreeRates),
+  };
+}
+
+// A season's three-point attempts, from its totals or its per-game rate; null when
+// threes weren't tracked.
+function seasonThreeAttempts(season: PlayerSeason) {
+  const total = season.totals?.fg3a;
+
+  if (typeof total === "number") return total;
+
+  const perGame = toNumber(season.threeAttemptsPerGame);
+
+  return perGame === null ? null : perGame * season.games;
+}
+
+// League three-point attempts per player-game by season, over every player's
+// consolidated seasons (a traded season counts once). Same rule as
+// scripts/career_totals.py league_three_rates.
+export function getLeagueThreeRates(rowsByPlayer: Iterable<readonly SeasonStatRow[]>) {
+  const attempts = new Map<string, number>();
+  const games = new Map<string, number>();
+
+  for (const rows of rowsByPlayer) {
+    for (const season of consolidateSeasons(rows)) {
+      const seasonAttempts = seasonThreeAttempts(season);
+
+      if (seasonAttempts === null) continue;
+
+      attempts.set(season.season, (attempts.get(season.season) ?? 0) + seasonAttempts);
+      games.set(season.season, (games.get(season.season) ?? 0) + season.games);
+    }
+  }
+
+  const rates = new Map<string, number>();
+
+  for (const [season, total] of attempts) {
+    const seasonGames = games.get(season) ?? 0;
+
+    if (seasonGames > 0) rates.set(season, total / seasonGames);
+  }
+
+  return rates;
+}
+
+// The seasons' three-point attempts / an average player's over the same seasons and
+// games (1.0 = league average for the era), to three decimals; null without tracked
+// threes or league rates. Same rule as scripts/career_totals.py.
+export function getThreePointVolumeIndex(
+  seasons: readonly PlayerSeason[],
+  leagueThreeRates: ReadonlyMap<string, number> | undefined,
+) {
+  if (!leagueThreeRates || leagueThreeRates.size === 0) return null;
+
+  let attempts = 0;
+  let expected = 0;
+
+  for (const season of seasons) {
+    const seasonAttempts = seasonThreeAttempts(season);
+    const rate = leagueThreeRates.get(season.season);
+
+    if (seasonAttempts === null || !rate) continue;
+
+    attempts += seasonAttempts;
+    expected += season.games * rate;
+  }
+
+  return expected > 0 ? Math.round((attempts / expected) * 1000) / 1000 : null;
 }
 
 // The current season defaults to the newest season in the maxima. Pass it explicitly
@@ -401,6 +478,7 @@ export function findTwoSeasonPeak(
 export function createPeakContext(
   maxTeamGamesBySeason: Iterable<readonly [string, number]>,
   currentSeason?: string | null,
+  leagueThreeRates?: Iterable<readonly [string, number]>,
 ): PeakContext {
   const maxGames = new Map(maxTeamGamesBySeason);
 
@@ -408,6 +486,7 @@ export function createPeakContext(
     maxTeamGamesBySeason: maxGames,
     currentSeason:
       currentSeason === undefined ? getNewestSeason(maxGames.keys()) : currentSeason,
+    ...(leagueThreeRates && { leagueThreeRates: new Map(leagueThreeRates) }),
   };
 }
 
