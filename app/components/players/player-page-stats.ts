@@ -8,6 +8,7 @@ import {
   type StatMode,
 } from "../court-data";
 import { getPlayerRating } from "../player-ratings";
+import { rankPlayers } from "../../lib/player-rankings";
 
 function getBroadPosition(position: string): Position {
   if (position === "G" || position === "PG" || position === "SG") {
@@ -113,25 +114,10 @@ export function getPlayerDatabaseLeaders(players: Player[]) {
     (a, b) => getVersatilityScore(b) - getVersatilityScore(a),
   )[0];
 
-  // GET THREE PT ATTEMPTS FROM NBA API
-
-  const qualifiedShooters = players.filter(
-    (player) =>
-      (player.stats.games ?? 0) >= 400 &&
-      (player.stats.threePercent ?? 0) >= 35 &&
-      player.stats.ftPercent >= 75 &&
-      player.stats.ppg >= 12,
-  );
-
-  const getShooterScore = (player: Player) =>
-    (player.stats.threePercent ?? 0) * 0.55 +
-    player.stats.ftPercent * 0.25 +
-    normalizeStat(player.stats.ppg, statMaxValues.ppg) * 0.2;
-
+  // The career shooting rating's #1 (app/lib/shooting-rating.ts), the same player the
+  // shooting rankings put first.
   const bestShooter =
-    [...qualifiedShooters].sort(
-      (a, b) => getShooterScore(b) - getShooterScore(a),
-    )[0] ?? players[0];
+    rankPlayers(players, "shooting", "career")[0] ?? players[0];
 
   const bestPlaymaker = [...players].sort(
     (a, b) => b.stats.apg - a.stats.apg,

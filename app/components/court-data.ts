@@ -315,6 +315,13 @@ export type PlayerStatProfile = {
   threeMadePerGame?: number | null;
   threeAttemptsPerGame?: number | null;
   freeThrowAttemptsPerGame?: number | null;
+  // Three-point attempts / an average player's over the same seasons and games
+  // (1.0 = league average for the era); era-relative volume for the shooting rating.
+  threePointVolumeIndex?: number | null;
+  // Current profile only: the most games any team had played in its season when the
+  // data was read, while that season is in progress (unset once it's complete). Scales
+  // the current-mode shooting floors (app/lib/shooting-rating.ts).
+  seasonTeamGames?: number | null;
 };
 
 export type PlayerStatProfiles = Partial<

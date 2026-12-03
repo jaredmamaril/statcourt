@@ -21,7 +21,9 @@ import {
   getCurrentRankingMinGames,
   getLatestSeasonLabel,
   getLatestSeasonStartYear,
+  withSeasonTeamGames,
 } from "../lib/player-season";
+import { getCachedLeagueThreeRates, getCurrentSeasonProgress } from "./season-context-source";
 import {
   buildPlayerShareCardSources,
   type PlayerShareCardMode,
@@ -39,7 +41,8 @@ const getCachedSupabasePlayerPage = unstable_cache(
     // Built-in fallback players (Supabase unavailable) have no season data.
     return { ...result, isFallback: result.players === localPlayers };
   },
-  ["statcourt-public-players-v5"],
+  // v6: stat profiles carry three_point_volume_index.
+  ["statcourt-public-players-v6"],
   {
     revalidate: 3600,
     tags: ["statcourt-public-players"],
@@ -83,14 +86,19 @@ async function getBasePlayers() {
 // images all read this one result. Stored as [players.id, peak] pairs.
 const getCachedTwoSeasonPeaks = unstable_cache(
   async (): Promise<[number, PlayerStatProfile][]> => {
-    const [base, seasonData] = await Promise.all([
+    const [base, seasonData, leagueThreeRates] = await Promise.all([
       getBasePlayers(),
       getAllSeasonStatRowsByPlayerId(),
+      getCachedLeagueThreeRates(),
     ]);
 
     if (base.isFallback) return [];
 
-    const context = createPeakContext(getMaxTeamGamesBySeason(seasonData.allRows));
+    const context = createPeakContext(
+      getMaxTeamGamesBySeason(seasonData.allRows),
+      undefined,
+      leagueThreeRates,
+    );
     const peaks: [number, PlayerStatProfile][] = [];
 
     for (const player of base.players) {
@@ -105,7 +113,8 @@ const getCachedTwoSeasonPeaks = unstable_cache(
 
     return peaks;
   },
-  ["statcourt-two-season-peaks-v1"],
+  // v2: peaks carry threePointVolumeIndex.
+  ["statcourt-two-season-peaks-v2"],
   {
     revalidate: 3600,
     tags: ["statcourt-public-players"],
@@ -126,9 +135,21 @@ function getTwoSeasonPeakMap() {
   return pendingPeakMap;
 }
 
-function withPeaks(players: Player[], peakMap: Map<number, PlayerStatProfile>) {
+type SeasonProgress = Awaited<ReturnType<typeof getCurrentSeasonProgress>>;
+
+// Each player's two-season peak, and the in-progress season's team games on current
+// profiles (for the current-mode shooting floors).
+function withPeaks(
+  players: Player[],
+  peakMap: Map<number, PlayerStatProfile>,
+  progress: SeasonProgress,
+) {
   return players.map((player) =>
-    withPeakProfile(player, peakMap.get(player.id) ?? null),
+    withSeasonTeamGames(
+      withPeakProfile(player, peakMap.get(player.id) ?? null),
+      progress.season,
+      progress.maxTeamGames,
+    ),
   );
 }
 
@@ -147,9 +168,11 @@ export async function getAppPlayerPage(page: number, limit: number) {
   // fallback players, so failures are only surfaced when they are.
   const peakMapPromise = getTwoSeasonPeakMap();
   const countPromise = getCachedPlayerCount();
+  const progressPromise = getCurrentSeasonProgress();
 
   peakMapPromise.catch(() => {});
   countPromise.catch(() => {});
+  progressPromise.catch(() => {});
 
   const result = await getCachedSupabasePlayerPage(page, limit);
 
@@ -157,10 +180,10 @@ export async function getAppPlayerPage(page: number, limit: number) {
     return { players: result.players, total: null, hasMore: result.hasMore };
   }
 
-  const [peakMap, total] = await Promise.all([peakMapPromise, countPromise]);
+  const [peakMap, total, progress] = await Promise.all([peakMapPromise, countPromise, progressPromise]);
 
   return {
-    players: withPeaks(result.players, peakMap),
+    players: withPeaks(result.players, peakMap, progress),
     total,
     hasMore: result.hasMore,
   };
@@ -172,14 +195,16 @@ export async function getAppPlayers() {
   }
 
   const peakMapPromise = getTwoSeasonPeakMap();
+  const progressPromise = getCurrentSeasonProgress();
 
   peakMapPromise.catch(() => {});
+  progressPromise.catch(() => {});
 
   const base = await getBasePlayers();
 
   return base.isFallback
     ? base.players
-    : withPeaks(base.players, await peakMapPromise);
+    : withPeaks(base.players, await peakMapPromise, await progressPromise);
 }
 
 // Current Season ranking rules from the data: the newest season, the most games any
@@ -220,7 +245,8 @@ const getCachedCurrentSeasonPlayers = unstable_cache(
       maxTeamGames: rules.maxTeamGames,
     });
   },
-  ["statcourt-current-season-players-v5"],
+  // v6: stat profiles carry three_point_volume_index.
+  ["statcourt-current-season-players-v6"],
   {
     revalidate: 3600,
     tags: ["statcourt-public-players"],

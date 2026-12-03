@@ -96,7 +96,7 @@ describe("fast path", () => {
     expect(result.results.map((item) => item.slug).sort()).toEqual(
       ["lebron-james", "russell-westbrook", "stephen-curry", "wilt-chamberlain"].sort(),
     );
-    expect(result.results[0].reason).toBe("#1 in career overall rankings among players");
+    expect(result.results[0].reason).toBe("#1 in career overall rankings");
   });
 
   it("takes the model path when the query needs judgment, even with final: true", async () => {
@@ -163,11 +163,16 @@ describe("server-written reasons", () => {
       searchReason({ seasonFrom: 2015, minimums: { ppg: 30 } }, { slug: "x", name: "X", season: "2018-19", stats: { ppg: 36.1 } }, 2),
     ).toBe("36.1 PPG in 2018-19 · #2 by overall rating among players since 2015-16");
     expect(searchReason({ sortBy: "ftPercent", minGames: 500 }, { slug: "x", name: "X", stats: { ftPercent: 90.4 } }, 1)).toBe(
-      "90.4% FT career · #1 among players",
+      "90.4% FT career · #1",
     );
     expect(rankingReason({ category: "shooting", mode: "current", position: "C" }, { slug: "x", name: "X", rank: 2, stats: {} })).toBe(
       "#2 in this season's shooting rankings among centers",
     );
+    // No "among players" without a position or era filter.
+    expect(rankingReason({ category: "shooting" }, { slug: "x", name: "X", rank: 2, stats: {} })).toBe(
+      "#2 in career shooting rankings",
+    );
+    expect(searchReason({ sortBy: "ppg" }, { slug: "x", name: "X", stats: { ppg: 30.1 } }, 1)).toBe("30.1 PPG career · #1");
   });
 
   it("never exceeds the reason cap", () => {

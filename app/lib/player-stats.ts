@@ -25,6 +25,8 @@ export type ModeStats = {
   threeMadePerGame: number | null;
   threeAttemptsPerGame: number | null;
   freeThrowAttemptsPerGame: number | null;
+  // Era-relative three-point volume (PlayerStatProfile); null when not computed.
+  threePointVolumeIndex: number | null;
 };
 
 export const UNTRACKED_STAT = "—";
@@ -78,6 +80,7 @@ export function getStatsByMode(
     threeMadePerGame: toStat(source.threeMadePerGame),
     threeAttemptsPerGame: toStat(source.threeAttemptsPerGame),
     freeThrowAttemptsPerGame: toStat(source.freeThrowAttemptsPerGame),
+    threePointVolumeIndex: toStat(source.threePointVolumeIndex),
   };
 }
 

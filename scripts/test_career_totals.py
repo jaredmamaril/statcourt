@@ -14,8 +14,10 @@ from career_totals import (
     consolidate_seasons,
     find_peak_profile,
     has_totals,
+    league_three_rates,
     player_career_columns,
     season_row_from_api,
+    three_point_volume_index,
 )
 
 FIXTURES = json.loads(
@@ -163,6 +165,50 @@ class ProfilesTest(unittest.TestCase):
         self.assertIsNone(season_row_from_api({"GP": 0, "SEASON_ID": "2020-21"}, 1, 1, IMPORTED_AT))
         self.assertTrue(has_totals(season_rows("A.C. Green")[0]))
         self.assertFalse(has_totals({"season": "2020-21"}))
+
+
+
+def row(season, team, games, fg3a, **extra):
+    return {"season": season, "team": team, "games": games, "fg3a": fg3a, **extra}
+
+
+class ThreePointVolumeIndexTest(unittest.TestCase):
+    def test_league_rates_count_traded_seasons_once_and_skip_untracked_ones(self):
+        rates = league_three_rates(
+            [
+                # Traded: the TOT row only (10 games, 40 attempts), never the team rows too.
+                [row("1999-00", "TOT", 10, 40), row("1999-00", "AAA", 4, 16), row("1999-00", "BBB", 6, 24)],
+                [row("1999-00", "CCC", 30, 30)],
+                # Threes not tracked: no rate for 1978-79.
+                [row("1978-79", "DDD", 80, None)],
+            ]
+        )
+
+        self.assertEqual(rates, {"1999-00": 70 / 40})
+
+    def test_index_compares_attempts_with_the_league_rate_season_by_season(self):
+        seasons = consolidate_seasons([row("1989-90", "IND", 80, 240), row("2019-20", "IND", 60, 240)])
+        rates = {"1989-90": 1.0, "2019-20": 4.0}
+
+        # 480 attempts / (80 x 1.0 + 60 x 4.0 = 320 expected) = 1.5.
+        self.assertEqual(three_point_volume_index(seasons, rates), 1.5)
+
+    def test_index_is_none_without_tracked_threes_or_rates(self):
+        untracked = consolidate_seasons([row("1975-76", "LAL", 82, None)])
+
+        self.assertIsNone(three_point_volume_index(untracked, {"1975-76": 0.0}))
+        self.assertIsNone(three_point_volume_index(consolidate_seasons([row("1999-00", "IND", 80, 300)]), {}))
+
+    def test_profiles_get_the_index_only_when_league_rates_are_given(self):
+        player = {"id": 1, "nba_id": 7}
+        rows = [row("2019-20", "IND", 50, 200, totals_imported_at=IMPORTED_AT)]
+
+        with_rates = build_player_profiles(player, rows, {"2019-20": 2.0})
+        without = build_player_profiles(player, rows)
+
+        self.assertEqual(with_rates["career"]["three_point_volume_index"], 2.0)
+        self.assertEqual(with_rates["current"]["three_point_volume_index"], 2.0)
+        self.assertNotIn("three_point_volume_index", without["career"])
 
 
 if __name__ == "__main__":
