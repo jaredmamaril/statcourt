@@ -16,14 +16,14 @@ import {
 import { createPeakContext, withTwoSeasonPeak } from "../lib/player-peak";
 import { withSeasonTeamGames } from "../lib/player-season";
 import { matchPlayerSlug, type PlayerSlugMatch } from "../lib/player-slug";
+import { publicPlayerCacheOptions } from "../lib/public-player-cache";
 
 // One player for the server-rendered player page, without loading every player.
 // The peak comes from app/lib/player-peak.ts with the same inputs the all-players peak
 // map uses: the player's season rows, the most team games in each of their seasons,
 // and the newest season overall.
 
-const HOUR = 3600;
-const cacheOptions = { revalidate: HOUR, tags: ["statcourt-public-players"] };
+const cacheOptions = publicPlayerCacheOptions;
 
 const getCachedPlayerSlugIndex = unstable_cache(
   async () => getSupabasePlayerSlugIndex(),

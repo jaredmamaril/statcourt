@@ -29,8 +29,11 @@ export default function PlayerImage({
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const imageSrc = src && failedSrc !== src ? src : fallbackSrc;
 
+  // Unoptimized: headshots are already small (the NBA CDN's 260x190), so serve them
+  // as-is instead of spending Vercel Image Optimization transformations on them.
   return (
     <Image
+      unoptimized
       src={imageSrc}
       alt={alt}
       width={width}

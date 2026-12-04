@@ -20,8 +20,9 @@ import { renderPlayerShareImage } from "../player-share-image";
 // Anything else (other params, different casing, invalid or repeated modes, encoded
 // names) redirects there, so junk query strings can't bypass the CDN cache.
 
+// The CDN keeps a card for a day, like the player data behind it.
 const IMAGE_CACHE_CONTROL =
-  "public, max-age=3600, s-maxage=3600, stale-while-revalidate=86400";
+  "public, max-age=3600, s-maxage=86400, stale-while-revalidate=86400";
 
 type ShareImageRouteContext = {
   params: Promise<{ slug: string }>;

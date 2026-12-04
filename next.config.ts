@@ -42,16 +42,36 @@ const nextConfig: NextConfig = {
   // PostHog reverse proxy (US Cloud): events go to statcourt.app/ingest, so ad blockers
   // don't drop them, and the CSP's connect-src 'self' already allows them.
   async rewrites() {
-    return [
-      {
-        source: "/ingest/static/:path*",
-        destination: "https://us-assets.i.posthog.com/static/:path*",
-      },
-      {
-        source: "/ingest/:path*",
-        destination: "https://us.i.posthog.com/:path*",
-      },
-    ];
+    return {
+      // Player pages are static (ISR), so they can't read ?mode=. A shared mode link,
+      // /players/{slug}?mode=career, is served by its own static page,
+      // /players/{slug}/mode/career, with that mode's preview image and description.
+      // The browser keeps the ?mode= URL.
+      beforeFiles: [
+        {
+          source: "/players/:slug",
+          has: [
+            {
+              type: "query",
+              key: "mode",
+              value: "(?<mode>career|peak|current)",
+            },
+          ],
+          destination: "/players/:slug/mode/:mode",
+        },
+      ],
+      afterFiles: [
+        {
+          source: "/ingest/static/:path*",
+          destination: "https://us-assets.i.posthog.com/static/:path*",
+        },
+        {
+          source: "/ingest/:path*",
+          destination: "https://us.i.posthog.com/:path*",
+        },
+      ],
+      fallback: [],
+    };
   },
   // PostHog's API paths end in a trailing slash; don't redirect them.
   skipTrailingSlashRedirect: true,
@@ -96,12 +116,9 @@ const nextConfig: NextConfig = {
     ];
   },
   images: {
+    // No cdn.nba.com entry: player headshots are served unoptimized (PlayerImage), so
+    // they never use Image Optimization transformations.
     remotePatterns: [
-      {
-        protocol: "https",
-        hostname: "cdn.nba.com",
-        pathname: "/headshots/nba/latest/1040x760/**",
-      },
       {
         protocol: "https",
         hostname: "lh3.googleusercontent.com",

@@ -9,12 +9,13 @@ import {
   getSeasonsAfterTable,
   mergeLeagueThreeRates,
 } from "../lib/league-three-rates";
+import { publicPlayerCacheOptions } from "../lib/public-player-cache";
 
 // Small season-wide lookups shared by player pages and the all-players data, each its
-// own cache entry (refreshed hourly), so a player page never waits on a cache that
+// own cache entry (refreshed daily), so a player page never waits on a cache that
 // loads every player or season row.
 
-const cacheOptions = { revalidate: 3600, tags: ["statcourt-public-players"] };
+const cacheOptions = publicPlayerCacheOptions;
 
 // The newest season in the data (in progress).
 export const getCachedNewestSeason = unstable_cache(
