@@ -355,7 +355,7 @@ export function PlayerProfileClient({
                     }}
                   >
                     <PlayerImage
-                      src={getPlayerHeadshot(player)}
+                      src={getPlayerHeadshot(player, "large")}
                       alt={player.name}
                       width={360}
                       height={360}

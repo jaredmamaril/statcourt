@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { redirectPlayerWithQuery } from "./app/lib/player-redirect-query";
 import { getSafeInternalRedirectPath } from "./app/lib/safe-redirect";
 
 function getRequestDestination(request: NextRequest) {
@@ -7,6 +8,10 @@ function getRequestDestination(request: NextRequest) {
 }
 
 export async function proxy(request: NextRequest) {
+  if (request.nextUrl.pathname.startsWith("/players/")) {
+    return redirectPlayerWithQuery(request);
+  }
+
   let response = NextResponse.next({
     request,
   });
@@ -59,5 +64,14 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/profile/:path*", "/settings/:path*"],
+  matcher: [
+    "/profile/:path*",
+    "/settings/:path*",
+    // Player slugs that could redirect (app/lib/player-redirect-query.ts), so canonical
+    // player pages, served from the ISR cache, never run the proxy. Every canonical
+    // slug is [a-z0-9] words joined by single dashes; only a slug with another
+    // character, a leading, trailing or double dash, or a numeric suffix (an NBA ID,
+    // which duplicate-name players' canonical slugs also have) can redirect.
+    "/players/:slug([^/]*[^a-z0-9/-][^/]*|-[^/]*|[^/]*-|[^/]*--[^/]*|[^/]*-[0-9]+)",
+  ],
 };
