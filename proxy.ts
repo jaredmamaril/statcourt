@@ -1,6 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { redirectPlayerWithQuery } from "./app/lib/player-redirect-query";
+import { handlePlayerRequest } from "./app/lib/player-slug-proxy";
 import { getSafeInternalRedirectPath } from "./app/lib/safe-redirect";
 
 function getRequestDestination(request: NextRequest) {
@@ -9,7 +9,7 @@ function getRequestDestination(request: NextRequest) {
 
 export async function proxy(request: NextRequest) {
   if (request.nextUrl.pathname.startsWith("/players/")) {
-    return redirectPlayerWithQuery(request);
+    return handlePlayerRequest(request);
   }
 
   let response = NextResponse.next({
@@ -67,11 +67,16 @@ export const config = {
   matcher: [
     "/profile/:path*",
     "/settings/:path*",
-    // Player slugs that could redirect (app/lib/player-redirect-query.ts), so canonical
-    // player pages, served from the ISR cache, never run the proxy. Every canonical
-    // slug is [a-z0-9] words joined by single dashes; only a slug with another
-    // character, a leading, trailing or double dash, or a numeric suffix (an NBA ID,
-    // which duplicate-name players' canonical slugs also have) can redirect.
+    // Player URLs that aren't simply a prerendered page (app/lib/player-slug-proxy.ts).
+    // Plain canonical player pages, served as static files, never run the proxy.
+    // 1. Slugs that could redirect. Every canonical slug is [a-z0-9] words joined by
+    //    single dashes; only a slug with another character, a leading, trailing or
+    //    double dash, or a numeric suffix (an NBA ID, which duplicate-name players'
+    //    canonical slugs also have) can be a wrong-case or old URL.
     "/players/:slug([^/]*[^a-z0-9/-][^/]*|-[^/]*|[^/]*-|[^/]*--[^/]*|[^/]*-[0-9]+)",
+    // 2. Shared stat-mode links, rewritten to their mode page for known players only.
+    { source: "/players/:slug", has: [{ type: "query", key: "mode" }] },
+    // 3. The mode pages' internal path, which isn't served directly.
+    "/players/:slug/mode/:path*",
   ],
 };

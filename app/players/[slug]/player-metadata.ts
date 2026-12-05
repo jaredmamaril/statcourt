@@ -14,22 +14,16 @@ import { getDuplicatePlayerSlugs, getPlayerHref } from "../../lib/player-slug";
 import { createStatCourtMetadata } from "../../lib/seo";
 import { DEFAULT_SHARE_MODE, getShareImagePath, withModeParam } from "../../lib/share";
 
-// The "#N" rank in the description needs every player. Use it only if that cached
-// list answers quickly (it's warm); otherwise describe the player without the rank
-// instead of waiting for the full build. A cold build keeps going in the background.
-const RANKED_DESCRIPTION_WAIT_MS = 150;
-
-async function getWarmShareSources(mode: StatMode) {
-  const sources = getAppPlayerShareCardSources(mode);
-
-  sources.catch(() => {});
-
-  return Promise.race([
-    sources,
-    new Promise<null>((resolve) =>
-      setTimeout(() => resolve(null), RANKED_DESCRIPTION_WAIT_MS),
-    ),
-  ]).catch(() => null);
+// The "#N" rank in the description needs every player's share card data (cached).
+// Pages are prerendered or regenerated in the background, so this waits for it rather
+// than racing a timer: the description is the same on every render, and an unchanged
+// page costs no ISR write. Without that data, the description has no rank.
+async function getShareSourcesOrNull(mode: StatMode) {
+  try {
+    return await getAppPlayerShareCardSources(mode);
+  } catch {
+    return null;
+  }
 }
 
 function getUnrankedSources(
@@ -77,9 +71,9 @@ export async function buildPlayerMetadata(
   }
 
   const canonicalPath = getPlayerHref(player, getDuplicatePlayerSlugs(slugIndex));
-  const warmSources = await getWarmShareSources(mode);
+  const rankedSources = await getShareSourcesOrNull(mode);
   const shareDescription =
-    (warmSources && getPlayerShareDescription(warmSources, slug, mode)) ??
+    (rankedSources && getPlayerShareDescription(rankedSources, slug, mode)) ??
     getPlayerShareDescription(getUnrankedSources(player, mode, newestSeason), slug, mode);
 
   return createStatCourtMetadata({

@@ -12,9 +12,11 @@ import { PlayerProfileClient } from "./player-profile-client";
 import { SimilarPlayers } from "./similar-players";
 import { SimilarPlayersFallback } from "./similar-players-list";
 
-// Shared by /players/{slug} and /players/{slug}/mode/{mode} (where next.config.ts
-// rewrites /players/{slug}?mode={mode}). Both are static and regenerated in the
-// background (ISR), so this reads no request data: the stat mode comes from the path.
+// Shared by /players/{slug} and /players/{slug}/mode/{mode} (where proxy.ts rewrites
+// /players/{slug}?mode={mode}). Both are static and regenerated in the background
+// (ISR), so this reads no request data: the stat mode comes from the path. Only
+// canonical slugs are prerendered, and proxy.ts redirects the others first, so the
+// redirect below is a fallback.
 // - Unknown slug: a real 404 (not-found.tsx).
 // - Non-canonical slug for one player (wrong case, encoded name, ID suffix on a unique
 //   name): 308 to the canonical URL, keeping the mode link's ?mode=.

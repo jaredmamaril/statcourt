@@ -9,3 +9,13 @@ export const publicPlayerCacheOptions = {
   revalidate: PUBLIC_PLAYER_DATA_REVALIDATE_SECONDS,
   tags: ["statcourt-public-players"],
 };
+
+// Key parts for those caches, scoped to the deployment. Vercel's data cache outlives
+// deployments, so without this the build the weekly import triggers could reuse
+// entries from before the import and ship day-old data. Each deployment (and its
+// prerendered pages) reads fresh data once, then caches it for a day.
+const DEPLOYMENT_SCOPE = process.env.VERCEL_DEPLOYMENT_ID ?? "local";
+
+export function publicPlayerCacheKey(name: string) {
+  return [name, DEPLOYMENT_SCOPE];
+}

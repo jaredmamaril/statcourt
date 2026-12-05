@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { getPlayerPageSlugs } from "../../components/player-profile-source";
 import { buildPlayerMetadata } from "./player-metadata";
 import { renderPlayerProfilePage } from "./player-profile-page";
 
@@ -6,15 +7,19 @@ type PlayerProfilePageProps = {
   params: Promise<{ slug: string }>;
 };
 
-// Static, regenerated in the background at most once a day (the data updates weekly).
-// Must be a literal; keep it equal to PUBLIC_PLAYER_DATA_REVALIDATE_SECONDS
-// (app/lib/public-player-cache.ts). No player is prerendered at build time: each is
-// rendered on its first visit, then served from the cache.
+// Every player page is prerendered at build, and any other slug is the static 404: no
+// render and no ISR write, so random URLs can't use up the ISR write allowance.
+// Wrong-case and old URLs never reach this page: proxy.ts redirects them to the
+// canonical slug first. Prerendered pages still regenerate in the background at most
+// once a day (must be a literal; keep it equal to PUBLIC_PLAYER_DATA_REVALIDATE_SECONDS
+// in app/lib/public-player-cache.ts), which writes only if the page changed. The weekly
+// import redeploys, so new players and data arrive with each run.
 // Shared ?mode= links are served by mode/[mode]/page.tsx (see next.config.ts).
 export const revalidate = 86400;
+export const dynamicParams = false;
 
-export function generateStaticParams(): { slug: string }[] {
-  return [];
+export async function generateStaticParams(): Promise<{ slug: string }[]> {
+  return (await getPlayerPageSlugs()).map((slug) => ({ slug }));
 }
 
 export async function generateMetadata({

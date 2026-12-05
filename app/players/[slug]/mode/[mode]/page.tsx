@@ -8,10 +8,13 @@ type PlayerModePageProps = {
   params: Promise<{ slug: string; mode: string }>;
 };
 
-// /players/{slug}?mode={mode} (a shared stat-mode link), rewritten here by
-// next.config.ts so the page stays static: the link's mode is selected on load and the
-// preview image and description follow it. The canonical URL is still
-// /players/{slug}. Static and revalidated like the plain player page (page.tsx).
+// /players/{slug}?mode={mode} (a shared stat-mode link): the link's mode is selected on
+// load, and the preview image and description follow it. The canonical URL is still
+// /players/{slug}.
+// Not prerendered (that would be three more pages per player; see the PR for the build
+// time): each is rendered on its first visit and then cached (ISR), revalidated like
+// the plain player page. proxy.ts rewrites a mode link here only for a known player and
+// 404s direct requests to this path, so unknown slugs never render or write here.
 export const revalidate = 86400;
 
 export function generateStaticParams(): { mode: string }[] {
