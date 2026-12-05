@@ -160,7 +160,8 @@ export async function GET(request: Request) {
     },
     {
       headers: {
-        "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400",
+        // Daily, like the player data caches behind it (public-player-cache.ts).
+        "Cache-Control": "public, s-maxage=86400, stale-while-revalidate=86400",
       },
     },
   );

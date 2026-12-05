@@ -153,10 +153,20 @@ vi.mock("next/cache", () => ({
 vi.mock("../../components/supabase-players", () => ({
   getSupabasePlayerSlugIndex: async () =>
     FIXTURES.map(({ player }) => ({ id: player.id, name: player.name, nbaId: player.nbaId })),
-  getSupabasePlayerById: async (id: number) =>
-    structuredClone(FIXTURES.find(({ player }) => player.id === id)?.player ?? null),
-  getSeasonStatRowsForPlayer: async (id: number) =>
-    FIXTURES.find(({ player }) => player.id === id)?.seasons ?? [],
+  // The batched queries behind the all-players list the pages read.
+  getSupabasePlayerCount: async () => FIXTURES.length,
+  getPlayersFromSupabasePage: async (page: number, limit: number) => {
+    const start = (page - 1) * limit;
+
+    return {
+      players: structuredClone(FIXTURES.slice(start, start + limit).map(({ player }) => player)),
+      hasMore: start + limit < FIXTURES.length,
+    };
+  },
+  getAllSeasonStatRowsByPlayerId: async () => ({
+    allRows: ALL_ROWS,
+    rowsByPlayerId: new Map(FIXTURES.map(({ player, seasons }) => [player.id, seasons])),
+  }),
   getNewestSeasonFromSupabase: async () => "2026-27",
   // Same as the database query: longest single-team stint ("TOT" excluded).
   getSeasonMaxTeamGamesStrict: async (season: string) =>
@@ -210,9 +220,11 @@ vi.mock("../../lib/use-user-settings", () => ({
     isLoadingUser: false,
   }),
 }));
-// The ranked description needs every player; treat that list as cold (unavailable).
-vi.mock("../../components/player-data-source", () => ({
-  getAppPlayerShareCardSources: () => Promise.reject(new Error("cold")),
+// The real all-players list (over the database stand-in above). The ranked
+// description's share card data is unavailable, so descriptions have no rank.
+vi.mock("../../components/player-data-source", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../components/player-data-source")>()),
+  getAppPlayerShareCardSources: () => Promise.reject(new Error("unavailable")),
 }));
 // The league three-point rates the all-players peak map uses (the rest is real, over
 // the database stand-in above).
@@ -245,8 +257,8 @@ function leagueThreeRates() {
 
 const mapContext = createPeakContext(getMaxTeamGamesBySeason(ALL_ROWS), undefined, leagueThreeRates());
 
-describe("per-player peak", () => {
-  it("matches the all-players peak map for every player", async () => {
+describe("player page data", () => {
+  it("uses the all-players peak map for every player", async () => {
     const { getPlayerForSlug } = await import("../../components/player-profile-source");
 
     for (const fixture of FIXTURES) {
@@ -260,15 +272,31 @@ describe("per-player peak", () => {
   });
 });
 
-async function renderPlayerPage(slug: string, mode?: string) {
-  const { default: PlayerProfilePage } = await import("./page");
+// The static page a request for /players/{slug}?mode={mode} is served by: next.config.ts
+// rewrites a valid (exact lowercase) mode to /players/{slug}/mode/{mode}; anything else
+// gets the plain page, which ignores the query string.
+async function loadPlayerRoute(slug: string, mode?: string) {
+  if (mode === "career" || mode === "peak" || mode === "current") {
+    const route = await import("./mode/[mode]/page");
+    const props = { params: Promise.resolve({ slug, mode }) };
 
-  render(
-    await PlayerProfilePage({
-      params: Promise.resolve({ slug }),
-      searchParams: Promise.resolve(mode === undefined ? {} : { mode }),
-    }),
-  );
+    return {
+      render: () => route.default(props),
+      metadata: () => route.generateMetadata(props),
+    };
+  }
+
+  const route = await import("./page");
+  const props = { params: Promise.resolve({ slug }) };
+
+  return {
+    render: () => route.default(props),
+    metadata: () => route.generateMetadata(props),
+  };
+}
+
+async function renderPlayerPage(slug: string, mode?: string) {
+  render(await (await loadPlayerRoute(slug, mode)).render());
 }
 
 function selectedModeButton() {
@@ -344,17 +372,37 @@ describe("server-rendered player page", () => {
   });
 });
 
-describe("player slug routing", () => {
-  async function renderOutcome(slug: string, query: Record<string, string> = {}) {
-    const { default: PlayerProfilePage } = await import("./page");
+describe("prerendered player pages", () => {
+  it("prerenders every known player, and nothing else", async () => {
+    const { dynamicParams, generateStaticParams } = await import("./page");
+    const slugs = (await generateStaticParams()).map(({ slug }) => slug).sort();
 
+    // Any other slug is the static 404: never rendered, never an ISR write.
+    expect(dynamicParams).toBe(false);
+    expect(slugs).toEqual([
+      "mike-james", // "Which Mike James?"
+      "mike-james-1628455",
+      "mike-james-2229",
+      "normal-guard",
+      "one-season-rookie",
+      "retired-legend",
+      "unrated-rookie",
+    ]);
+  });
+
+  it("writes the slug index the proxy redirects with", async () => {
+    const { GET } = await import("../../data/player-slug-index.json/route");
+
+    expect(await (await GET()).json()).toEqual(
+      FIXTURES.map(({ player }) => [player.name, player.nbaId]),
+    );
+  });
+});
+
+describe("player slug routing", () => {
+  async function renderOutcome(slug: string, mode?: string) {
     try {
-      render(
-        await PlayerProfilePage({
-          params: Promise.resolve({ slug }),
-          searchParams: Promise.resolve(query),
-        }),
-      );
+      render(await (await loadPlayerRoute(slug, mode)).render());
 
       return "rendered";
     } catch (error) {
@@ -384,10 +432,18 @@ describe("player slug routing", () => {
     expect(await renderOutcome(slug)).toBe(`redirect ${target}`);
   });
 
-  it("keeps the query string on the redirect", async () => {
-    expect(
-      await renderOutcome("Normal-Guard", { mode: "peak", utm_source: "reddit" }),
-    ).toBe("redirect /players/normal-guard?mode=peak&utm_source=reddit");
+  it("keeps a mode link's mode on the redirect", async () => {
+    expect(await renderOutcome("Normal-Guard", "peak")).toBe(
+      "redirect /players/normal-guard?mode=peak",
+    );
+  });
+
+  it("calls notFound() for an invalid mode in the mode page's path", async () => {
+    const { default: PlayerModePage } = await import("./mode/[mode]/page");
+
+    await expect(
+      PlayerModePage({ params: Promise.resolve({ slug: "normal-guard", mode: "PEAK" }) }),
+    ).rejects.toBeInstanceOf(NotFoundSignal);
   });
 
   it("renders canonical slugs without redirecting", async () => {
@@ -467,12 +523,7 @@ describe("stat mode links (?mode=)", () => {
 
 describe("player page metadata", () => {
   async function metadataFor(slug: string, mode?: string) {
-    const { generateMetadata } = await import("./page");
-
-    return generateMetadata({
-      params: Promise.resolve({ slug }),
-      searchParams: Promise.resolve(mode === undefined ? {} : { mode }),
-    });
+    return (await loadPlayerRoute(slug, mode)).metadata();
   }
 
   function imageUrl(images: unknown) {

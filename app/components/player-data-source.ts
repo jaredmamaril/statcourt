@@ -1,4 +1,5 @@
 import { unstable_cache } from "next/cache";
+import { shareInFlight } from "../lib/share-in-flight";
 import {
   players as localPlayers,
   type Player,
@@ -6,8 +7,7 @@ import {
 } from "./court-data";
 import {
   getAllSeasonStatRowsByPlayerId,
-  getMaxTeamGamesFromSupabase,
-  getPlayersFromSupabasePageWithFallback,
+  getPlayersFromSupabasePage,
   getSupabasePlayerCount,
 } from "./supabase-players";
 import {
@@ -23,39 +23,63 @@ import {
   getLatestSeasonStartYear,
   withSeasonTeamGames,
 } from "../lib/player-season";
-import { getCachedLeagueThreeRates, getCurrentSeasonProgress } from "./season-context-source";
+import {
+  getCachedLeagueThreeRates,
+  getCachedSeasonMaxTeamGames,
+  getCurrentSeasonProgress,
+} from "./season-context-source";
 import {
   buildPlayerShareCardSources,
   type PlayerShareCardMode,
 } from "../lib/player-share-card";
+import { publicPlayerCacheKey, publicPlayerCacheOptions } from "../lib/public-player-cache";
 
 // Same as the API's largest page, so the API and the server read the same cached pages.
 const APP_PLAYER_CACHE_PAGE_SIZE = 750;
 
 // Players with their stored stat profiles and roster status. Peaks are added from the
 // cached peak map (getTwoSeasonPeakMap), so these pages stay cheap to build.
-const getCachedSupabasePlayerPage = unstable_cache(
-  async (page: number, limit: number) => {
-    const result = await getPlayersFromSupabasePageWithFallback(page, limit);
+const getStoredSupabasePlayerPage = shareInFlight(
+  unstable_cache(
+    async (page: number, limit: number) => {
+      const result = await getPlayersFromSupabasePage(page, limit);
 
-    // Built-in fallback players (Supabase unavailable) have no season data.
-    return { ...result, isFallback: result.players === localPlayers };
-  },
-  // v7: a null career_legacy maps to no rating instead of 30 (issue #43).
-  ["statcourt-public-players-v7"],
-  {
-    revalidate: 3600,
-    tags: ["statcourt-public-players"],
-  },
+      // No players at all: serve the fallback players below, without storing that.
+      if (page === 1 && result.players.length === 0) {
+        throw new Error("The players table is empty.");
+      }
+
+      return result;
+    },
+    // v8: fallback players are never stored (the entry no longer has isFallback).
+    // v7: a null career_legacy maps to no rating instead of 30 (issue #43).
+    publicPlayerCacheKey("statcourt-public-players-v8"),
+    publicPlayerCacheOptions,
+  ),
 );
 
-const getCachedPlayerCount = unstable_cache(
-  async () => getSupabasePlayerCount(),
-  ["statcourt-player-count-v1"],
-  {
-    revalidate: 3600,
-    tags: ["statcourt-public-players"],
-  },
+// With the database unreachable: the built-in fallback players on page 1 (they have no
+// season data), nothing after it. Never cached, so the next request tries again.
+async function getCachedSupabasePlayerPage(page: number, limit: number) {
+  try {
+    return { ...(await getStoredSupabasePlayerPage(page, limit)), isFallback: false };
+  } catch (error) {
+    console.error("Failed to load players; using fallback players", error);
+
+    return {
+      players: page === 1 ? localPlayers : [],
+      hasMore: false,
+      isFallback: true,
+    };
+  }
+}
+
+const getCachedPlayerCount = shareInFlight(
+  unstable_cache(
+    async () => getSupabasePlayerCount(),
+    publicPlayerCacheKey("statcourt-player-count-v1"),
+    publicPlayerCacheOptions,
+  ),
 );
 
 // Every player page, requested in parallel once the player count is known.
@@ -82,43 +106,43 @@ async function getBasePlayers() {
 }
 
 // Every player's two-season peak (app/lib/player-peak.ts), computed once from all
-// season rows and cached for an hour. Player pages, rankings, share cards and OG
+// season rows and cached for a day. Player pages, rankings, share cards and OG
 // images all read this one result. Stored as [players.id, peak] pairs.
-const getCachedTwoSeasonPeaks = unstable_cache(
-  async (): Promise<[number, PlayerStatProfile][]> => {
-    const [base, seasonData, leagueThreeRates] = await Promise.all([
-      getBasePlayers(),
-      getAllSeasonStatRowsByPlayerId(),
-      getCachedLeagueThreeRates(),
-    ]);
+const getCachedTwoSeasonPeaks = shareInFlight(
+  unstable_cache(
+    async (): Promise<[number, PlayerStatProfile][]> => {
+      const [base, seasonData, leagueThreeRates] = await Promise.all([
+        getBasePlayers(),
+        getAllSeasonStatRowsByPlayerId(),
+        getCachedLeagueThreeRates(),
+      ]);
 
-    if (base.isFallback) return [];
+      // Don't store an empty map for a day because the database was unreachable.
+      if (base.isFallback) throw new Error("Could not load players for the peak map.");
 
-    const context = createPeakContext(
-      getMaxTeamGamesBySeason(seasonData.allRows),
-      undefined,
-      leagueThreeRates,
-    );
-    const peaks: [number, PlayerStatProfile][] = [];
-
-    for (const player of base.players) {
-      const peak = findTwoSeasonPeak(
-        player,
-        seasonData.rowsByPlayerId.get(player.id) ?? [],
-        context,
+      const context = createPeakContext(
+        getMaxTeamGamesBySeason(seasonData.allRows),
+        undefined,
+        leagueThreeRates,
       );
+      const peaks: [number, PlayerStatProfile][] = [];
 
-      if (peak) peaks.push([player.id, peak]);
-    }
+      for (const player of base.players) {
+        const peak = findTwoSeasonPeak(
+          player,
+          seasonData.rowsByPlayerId.get(player.id) ?? [],
+          context,
+        );
 
-    return peaks;
-  },
-  // v2: peaks carry threePointVolumeIndex.
-  ["statcourt-two-season-peaks-v2"],
-  {
-    revalidate: 3600,
-    tags: ["statcourt-public-players"],
-  },
+        if (peak) peaks.push([player.id, peak]);
+      }
+
+      return peaks;
+    },
+    // v2: peaks carry threePointVolumeIndex.
+    publicPlayerCacheKey("statcourt-two-season-peaks-v2"),
+    publicPlayerCacheOptions,
+  ),
 );
 
 // Concurrent cold requests (e.g. the client's parallel page fetches) share one build
@@ -189,9 +213,9 @@ export async function getAppPlayerPage(page: number, limit: number) {
   };
 }
 
-export async function getAppPlayers() {
+async function loadAppPlayersUncached() {
   if (process.env.NEXT_PUBLIC_USE_SUPABASE_PLAYERS !== "true") {
-    return localPlayers;
+    return { players: localPlayers, isFallback: false };
   }
 
   const peakMapPromise = getTwoSeasonPeakMap();
@@ -203,54 +227,78 @@ export async function getAppPlayers() {
   const base = await getBasePlayers();
 
   return base.isFallback
-    ? base.players
-    : withPeaks(base.players, await peakMapPromise, await progressPromise);
+    ? base
+    : {
+        players: withPeaks(base.players, await peakMapPromise, await progressPromise),
+        isFallback: false,
+      };
+}
+
+// Concurrent callers (every page of a build, or a burst of requests) share one load,
+// and pages rendered within a minute reuse it (never the fallback players).
+const loadAppPlayers = shareInFlight(loadAppPlayersUncached, {
+  reuseForMs: 60_000,
+  reuseIf: (result) => !result.isFallback,
+});
+
+export async function getAppPlayers() {
+  return (await loadAppPlayers()).players;
+}
+
+// Every player, or a throw when only the fallback players are available: for cache
+// functions (no entry is built from them, see public-player-cache.ts) and for
+// prerendered player pages (the build fails instead of shipping fallback data).
+export async function getAppPlayersStrict() {
+  const { players, isFallback } = await loadAppPlayers();
+
+  if (isFallback) throw new Error("Could not load players.");
+
+  return players;
 }
 
 // Current Season ranking rules from the data: the newest season, the most games any
 // team has played in it, and the resulting minimum games to be ranked.
-export const getAppCurrentSeasonRules = unstable_cache(
-  async () => {
-    const players = await getAppPlayers();
-    const seasonLabel = getLatestSeasonLabel(players);
-    const maxTeamGames = seasonLabel
-      ? await getMaxTeamGamesFromSupabase(seasonLabel)
-      : null;
+export const getAppCurrentSeasonRules = shareInFlight(
+  unstable_cache(
+    async () => {
+      const players = await getAppPlayersStrict();
+      const seasonLabel = getLatestSeasonLabel(players);
+      const maxTeamGames = seasonLabel
+        ? // Throws on a database error (nothing is stored); 0 means no games yet.
+          (await getCachedSeasonMaxTeamGames(seasonLabel)) || null
+        : null;
 
-    return {
-      seasonLabel,
-      maxTeamGames,
-      minGames: getCurrentRankingMinGames(
-        players,
-        getLatestSeasonStartYear(players),
+      return {
+        seasonLabel,
         maxTeamGames,
-      ),
-    };
-  },
-  ["statcourt-current-season-rules-v1"],
-  {
-    revalidate: 3600,
-    tags: ["statcourt-public-players"],
-  },
+        minGames: getCurrentRankingMinGames(
+          players,
+          getLatestSeasonStartYear(players),
+          maxTeamGames,
+        ),
+      };
+    },
+    publicPlayerCacheKey("statcourt-current-season-rules-v1"),
+    publicPlayerCacheOptions,
+  ),
 );
 
-const getCachedCurrentSeasonPlayers = unstable_cache(
-  async () => {
-    const [players, rules] = await Promise.all([
-      getAppPlayers(),
-      getAppCurrentSeasonRules(),
-    ]);
+const getCachedCurrentSeasonPlayers = shareInFlight(
+  unstable_cache(
+    async () => {
+      const [players, rules] = await Promise.all([
+        getAppPlayersStrict(),
+        getAppCurrentSeasonRules(),
+      ]);
 
-    return filterCurrentSeasonPlayers(players, {
-      maxTeamGames: rules.maxTeamGames,
-    });
-  },
-  // v7: a null career_legacy maps to no rating instead of 30 (issue #43).
-  ["statcourt-current-season-players-v7"],
-  {
-    revalidate: 3600,
-    tags: ["statcourt-public-players"],
-  },
+      return filterCurrentSeasonPlayers(players, {
+        maxTeamGames: rules.maxTeamGames,
+      });
+    },
+    // v7: a null career_legacy maps to no rating instead of 30 (issue #43).
+    publicPlayerCacheKey("statcourt-current-season-players-v7"),
+    publicPlayerCacheOptions,
+  ),
 );
 
 export async function getAppCurrentSeasonPlayerPage(page: number, limit: number) {
@@ -265,36 +313,36 @@ export async function getAppCurrentSeasonPlayerPage(page: number, limit: number)
 }
 
 // Lightweight name/ID list for canonical player URLs (layout metadata, sitemap).
-export const getAppPlayerSlugSources = unstable_cache(
-  async () =>
-    (await getAppPlayers()).map((player) => ({
-      name: player.name,
-      nbaId: player.nbaId ?? null,
-    })),
-  ["statcourt-player-slug-sources-v1"],
-  {
-    revalidate: 3600,
-    tags: ["statcourt-public-players"],
-  },
+export const getAppPlayerSlugSources = shareInFlight(
+  unstable_cache(
+    async () =>
+      (await getAppPlayersStrict()).map((player) => ({
+        name: player.name,
+        nbaId: player.nbaId ?? null,
+      })),
+    publicPlayerCacheKey("statcourt-player-slug-sources-v1"),
+    publicPlayerCacheOptions,
+  ),
 );
 
 // Name, team, position, four stats, overall rating and all-time rank per player for
 // one stat mode, so each image request reads a small cached list instead of every
 // player's full stats. Cached per mode to keep each entry small.
-export const getAppPlayerShareCardSources = unstable_cache(
-  async (mode: PlayerShareCardMode = "peak") => {
-    const [players, rules] = await Promise.all([
-      getAppPlayers(),
-      getAppCurrentSeasonRules(),
-    ]);
+export const getAppPlayerShareCardSources = shareInFlight(
+  unstable_cache(
+    async (mode: PlayerShareCardMode = "peak") => {
+      const [players, rules] = await Promise.all([
+        getAppPlayersStrict(),
+        getAppCurrentSeasonRules(),
+      ]);
 
-    return buildPlayerShareCardSources(players, mode, {
-      maxTeamGames: rules.maxTeamGames,
-    });
-  },
-  ["statcourt-player-share-cards-v6"],
-  {
-    revalidate: 3600,
-    tags: ["statcourt-public-players"],
-  },
+      return buildPlayerShareCardSources(players, mode, {
+        maxTeamGames: rules.maxTeamGames,
+      });
+    },
+    publicPlayerCacheKey("statcourt-player-share-cards-v6"),
+    publicPlayerCacheOptions,
+  ),
+  // Every player page's description reads this; reuse it across pages for a minute.
+  { reuseForMs: 60_000 },
 );

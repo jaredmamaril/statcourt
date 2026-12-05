@@ -279,7 +279,7 @@ python -u scripts/import-player-season-stats.py --active
 python -u scripts/calculate-player-stat-profiles.py
 ```
 
-The app's cached player lists refresh within an hour of a run. Python tests for the season logic:
+Player pages are prerendered at build, so new data goes live with a deploy. The last step, `calculate-player-stat-profiles.py`, starts one through a Vercel deploy hook when `VERCEL_DEPLOY_HOOK_URL` is set in `.env.local` (create the hook in Vercel under Project Settings > Git > Deploy Hooks, for the `main` branch; keep the URL secret, since anyone with it can deploy). Pass `--no-deploy` to skip it. Without the variable, the script says so and you redeploy from the Vercel dashboard. Python tests for the season logic:
 
 ```bash
 python -m unittest discover -s scripts -p "test_*.py"
