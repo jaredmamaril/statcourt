@@ -5,7 +5,7 @@ import {
   Shield,
   UserCog,
 } from "lucide-react";
-import { createSupabaseServerClient } from "../lib/supabase-ssr";
+import { AccountLink } from "./account-link";
 
 const userControls = [
   {
@@ -35,19 +35,7 @@ const userControls = [
   },
 ];
 
-function getAccountHref(path: string, isSignedIn: boolean) {
-  if (isSignedIn) return path;
-
-  return `/signin?next=${encodeURIComponent(path)}`;
-}
-
-export default async function PrivacyPage() {
-  const supabase = await createSupabaseServerClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  const isSignedIn = Boolean(user);
-
+export default function PrivacyPage() {
   return (
     <main className="page-enter relative min-h-screen overflow-x-hidden px-3 py-8 text-white lg:px-6 lg:py-12">
       <section className="relative z-10 mx-auto w-full max-w-5xl">
@@ -77,13 +65,12 @@ export default async function PrivacyPage() {
               </p>
             </div>
 
-            <Link
-              href={getAccountHref("/settings", isSignedIn)}
-              prefetch={isSignedIn ? undefined : false}
+            <AccountLink
+              href="/settings"
               className="inline-flex h-9 items-center justify-center rounded-md border border-[rgb(var(--court-accent-rgb)/0.45)] bg-[rgb(var(--court-accent-rgb)/0.1)] px-4 font-michroma text-[7px] uppercase text-[var(--court-accent)] transition hover:bg-[rgb(var(--court-accent-rgb)/0.2)] hover:text-white lg:h-10 lg:text-[9px]"
             >
               Privacy Settings
-            </Link>
+            </AccountLink>
           </div>
         </div>
 
@@ -122,13 +109,12 @@ export default async function PrivacyPage() {
                   {control.description}
                 </p>
 
-                <Link
-                  href={getAccountHref(control.href, isSignedIn)}
-                  prefetch={isSignedIn ? undefined : false}
+                <AccountLink
+                  href={control.href}
                   className="mt-2 inline-flex min-h-8 items-center rounded border border-white/15 bg-white/5 px-2 font-michroma text-[7px] uppercase text-white/75 transition hover:border-[rgb(var(--court-accent-rgb)/0.45)] hover:text-[var(--court-accent)] lg:text-[7px]"
                 >
                   {control.action}
-                </Link>
+                </AccountLink>
               </article>
               );
             })}

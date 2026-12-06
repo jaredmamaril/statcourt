@@ -20,10 +20,10 @@ import { renderPlayerShareImage } from "../player-share-image";
 // Anything else (other params, different casing, invalid or repeated modes, encoded
 // names) redirects there, so junk query strings can't bypass the CDN cache.
 
-// The CDN keeps a card for a day. The player data behind it changes only with the
-// weekly import's redeploy.
-const IMAGE_CACHE_CONTROL =
-  "public, max-age=3600, s-maxage=86400, stale-while-revalidate=86400";
+// The CDN keeps a card until the next deploy: a year is Vercel's maximum, and each
+// deployment has its own CDN cache. The player data behind a card changes only with the
+// weekly import's redeploy. Browsers keep it for an hour, since a deploy can't clear them.
+const IMAGE_CACHE_CONTROL = "public, max-age=3600, s-maxage=31536000";
 
 type ShareImageRouteContext = {
   params: Promise<{ slug: string }>;

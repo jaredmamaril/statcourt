@@ -287,6 +287,9 @@ export async function renderPlayerShareImage(
     loadPlayerCard(slug, mode),
     loadMichroma(),
   ]);
+  // The caller's cache headers can last until the next deploy, so a fallback card (data
+  // or font not loaded) is never cached. Explicit: ImageResponse caches by default.
+  const isComplete = Boolean(card && michroma);
 
   return new ImageResponse(
     (
@@ -323,7 +326,7 @@ export async function renderPlayerShareImage(
     ),
     {
       ...playerShareImageSize,
-      headers,
+      headers: isComplete ? headers : { "Cache-Control": "no-store" },
       fonts: michroma
         ? [{ name: "Michroma", data: michroma, style: "normal", weight: 400 }]
         : undefined,
