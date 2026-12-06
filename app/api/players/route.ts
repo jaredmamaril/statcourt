@@ -160,7 +160,9 @@ export async function GET(request: Request) {
     },
     {
       headers: {
-        "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400",
+        // A day at the CDN. The player data behind it (public-player-cache.ts) changes
+        // only with the weekly import's redeploy.
+        "Cache-Control": "public, s-maxage=86400, stale-while-revalidate=86400",
       },
     },
   );

@@ -5,6 +5,7 @@ Run the scripts from the repo root (they read .env.local there), e.g.
 """
 
 import os
+import urllib.request
 from datetime import date
 from pathlib import Path
 
@@ -97,3 +98,44 @@ def configure_nba_session():
     NBAStatsHTTP.get_session = lambda self: session
 
     return session
+
+
+DEPLOY_HOOK_ENV = "VERCEL_DEPLOY_HOOK_URL"
+DEPLOY_HOOK_PREFIX = "https://api.vercel.com/"
+
+
+def trigger_vercel_deploy(env=None, opener=urllib.request.urlopen):
+    """Start a production deploy so the site rebuilds with the new data.
+
+    Player pages are prerendered at build, so new players and stats go live only with a
+    new deploy. The hook URL comes from VERCEL_DEPLOY_HOOK_URL (.env.local or the
+    environment), never the repo: anyone with it can deploy. Returns True if the deploy
+    was started. Never prints the URL.
+    """
+    if env is None:
+        load_env_file()
+        env = os.environ
+
+    url = (env.get(DEPLOY_HOOK_ENV) or "").strip()
+
+    if not url:
+        print(f"-- {DEPLOY_HOOK_ENV} is not set: no deploy started. Redeploy in Vercel to publish this data.")
+        return False
+
+    if not url.startswith(DEPLOY_HOOK_PREFIX):
+        print(f"-- {DEPLOY_HOOK_ENV} is not a Vercel deploy hook URL ({DEPLOY_HOOK_PREFIX}...): no deploy started.")
+        return False
+
+    try:
+        with opener(urllib.request.Request(url, method="POST"), timeout=30) as response:
+            status = response.status
+    except Exception as error:  # any failure: report it without the URL
+        print(f"-- Could not start the Vercel deploy ({type(error).__name__}). Redeploy in Vercel to publish this data.")
+        return False
+
+    if not 200 <= status < 300:
+        print(f"-- The Vercel deploy hook answered HTTP {status}: no deploy started.")
+        return False
+
+    print("-- Started a Vercel production deploy: the new data goes live when it finishes.")
+    return True

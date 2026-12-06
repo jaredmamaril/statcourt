@@ -39,8 +39,16 @@ const nextConfig: NextConfig = {
   // Stop `next dev` from appending its agent-rules block to AGENTS.md (our AGENTS.md
   // is maintained by hand).
   agentRules: false,
+  experimental: {
+    // Every player page is prerendered at build. Vercel Hobby builds on 2 vCPUs; two
+    // workers here too keep local and CI builds alike, and keep the build to about two
+    // full loads of the player data (one per worker) so Supabase isn't overloaded.
+    cpus: 2,
+  },
   // PostHog reverse proxy (US Cloud): events go to statcourt.app/ingest, so ad blockers
   // don't drop them, and the CSP's connect-src 'self' already allows them.
+  // Shared stat-mode links (/players/{slug}?mode=career) are rewritten to their mode
+  // page in proxy.ts, for known players only (app/lib/player-slug-proxy.ts).
   async rewrites() {
     return [
       {
@@ -96,12 +104,9 @@ const nextConfig: NextConfig = {
     ];
   },
   images: {
+    // No cdn.nba.com entry: player headshots are served unoptimized (PlayerImage), so
+    // they never use Image Optimization transformations.
     remotePatterns: [
-      {
-        protocol: "https",
-        hostname: "cdn.nba.com",
-        pathname: "/headshots/nba/latest/1040x760/**",
-      },
       {
         protocol: "https",
         hostname: "lh3.googleusercontent.com",

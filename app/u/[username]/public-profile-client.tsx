@@ -18,6 +18,7 @@ import { SkeletonBlock } from "../../components/loading/skeleton";
 import { supabase } from "../../components/supabase-client";
 import { getCachedApiPlayerProfileLookups } from "../../lib/player-api-cache";
 import { AuthPrompt } from "../../components/auth/auth-prompt";
+import { getNbaHeadshotUrl } from "../../components/player-images";
 import { AccessibleDialog } from "../../components/ui/accessible-dialog";
 
 type PublicProfile = {
@@ -212,7 +213,7 @@ function getPriorityBadge(priority: string) {
 
 function getPublicFavoriteHeadshot(player: PublicFavoritePlayer) {
   if (player.nbaId) {
-    return `https://cdn.nba.com/headshots/nba/latest/1040x760/${player.nbaId}.png`;
+    return getNbaHeadshotUrl(player.nbaId);
   }
 
   return player.fallbackImage;
@@ -1355,6 +1356,7 @@ export function PublicProfileClient() {
                                   }
                                   alt=""
                                   fill
+                                  unoptimized
                                   sizes="(min-width: 1024px) 44px, 28px"
                                   className="object-cover"
                                 />
@@ -1413,6 +1415,7 @@ export function PublicProfileClient() {
                                 }
                                 alt=""
                                 fill
+                                unoptimized
                                 sizes="(min-width: 1024px) 34px, 24px"
                                 className="object-cover"
                               />
@@ -1617,6 +1620,7 @@ export function PublicProfileClient() {
                                     }
                                     alt=""
                                     fill
+                                    unoptimized
                                     sizes="(min-width: 1024px) 64px, 48px"
                                     className="object-cover"
                                   />

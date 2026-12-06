@@ -2,70 +2,49 @@ import "server-only";
 
 import { cache } from "react";
 import { unstable_cache } from "next/cache";
+import { shareInFlight } from "../lib/share-in-flight";
 import { players as localPlayers, type Player } from "./court-data";
+import { getAppPlayersStrict } from "./player-data-source";
+import { getSupabasePlayerSlugIndex } from "./supabase-players";
+import { getCachedNewestSeason } from "./season-context-source";
 import {
-  getSeasonStatRowsForPlayer,
-  getSupabasePlayerById,
-  getSupabasePlayerSlugIndex,
-} from "./supabase-players";
-import {
-  getCachedLeagueThreeRates,
-  getCachedNewestSeason,
-  getCachedSeasonMaxTeamGames,
-} from "./season-context-source";
-import { createPeakContext, withTwoSeasonPeak } from "../lib/player-peak";
-import { withSeasonTeamGames } from "../lib/player-season";
-import { matchPlayerSlug, type PlayerSlugMatch } from "../lib/player-slug";
+  getCanonicalPlayerSlug,
+  getDuplicatePlayerSlugs,
+  matchPlayerSlug,
+  type PlayerSlugMatch,
+} from "../lib/player-slug";
+import { publicPlayerCacheKey, publicPlayerCacheOptions } from "../lib/public-player-cache";
 
-// One player for the server-rendered player page, without loading every player.
-// The peak comes from app/lib/player-peak.ts with the same inputs the all-players peak
-// map uses: the player's season rows, the most team games in each of their seasons,
-// and the newest season overall.
+// Players for the player pages (prerendered at build) and share images. Each player
+// comes from the cached list of every player (getAppPlayersStrict): the same stat
+// profiles, two-season peaks and current-season team games the rankings use. Building
+// every player page then reads a few cached queries in total, not several per player.
 
-const HOUR = 3600;
-const cacheOptions = { revalidate: HOUR, tags: ["statcourt-public-players"] };
-
-const getCachedPlayerSlugIndex = unstable_cache(
-  async () => getSupabasePlayerSlugIndex(),
-  ["statcourt-player-slug-index-v1"],
-  cacheOptions,
+const getCachedPlayerSlugIndex = shareInFlight(
+  unstable_cache(
+    async () => getSupabasePlayerSlugIndex(),
+    publicPlayerCacheKey("statcourt-player-slug-index-v1"),
+    publicPlayerCacheOptions,
+  ),
+  { reuseForMs: 60_000 },
 );
 
-const getCachedPlayerProfile = unstable_cache(
-  async (playerId: number, nbaId: number | null): Promise<Player | null> => {
-    const [player, seasonRows, currentSeason, leagueThreeRates] = await Promise.all([
-      getSupabasePlayerById(playerId, nbaId),
-      getSeasonStatRowsForPlayer(playerId),
-      getCachedNewestSeason(),
-      getCachedLeagueThreeRates(),
-    ]);
+// Every player by ID, built once per players list (pages rendered back to back share
+// one). Throws when only the built-in fallback players are available, so a page is
+// never built from them.
+const playersByIdCache = new WeakMap<readonly Player[], Map<number, Player>>();
 
-    if (!player) return null;
+const getPlayersById = cache(async (): Promise<Map<number, Player>> => {
+  const players = await getAppPlayersStrict();
+  let playersById = playersByIdCache.get(players);
 
-    const seasons = [...new Set(seasonRows.map((row) => row.season))];
-    const maxTeamGames = await Promise.all(
-      seasons.map(async (season) => [season, await getCachedSeasonMaxTeamGames(season)] as const),
-    );
-    const context = createPeakContext(
-      maxTeamGames.filter(([, games]) => games > 0),
-      currentSeason,
-      leagueThreeRates,
-    );
+  if (!playersById) {
+    playersById = new Map(players.map((player) => [player.id, player]));
+    playersByIdCache.set(players, playersById);
+  }
 
-    // The newest season's team games are already loaded when he played in it.
-    const currentTeamGames = maxTeamGames.find(([season]) => season === currentSeason)?.[1] ?? null;
-
-    return withSeasonTeamGames(
-      withTwoSeasonPeak(player, seasonRows, context),
-      currentSeason,
-      currentTeamGames,
-    );
-  },
-  // v3: profiles and the peak carry threePointVolumeIndex; current profiles in the
-  // season in progress carry seasonTeamGames.
-  ["statcourt-player-profile-v3"],
-  cacheOptions,
-);
+  return playersById;
+});
 
 export type PlayerSlugIndex = { id: number; name: string; nbaId: number | null }[];
 
@@ -124,7 +103,7 @@ export const getPlayerForSlug = cache(async (slug: string): Promise<PlayerForSlu
     return {
       player:
         match.status === "found"
-          ? await getCachedPlayerProfile(match.player.id, match.player.nbaId)
+          ? ((await getPlayersById()).get(match.player.id) ?? null)
           : null,
       match,
       slugIndex,
@@ -139,7 +118,7 @@ export const getPlayerForSlug = cache(async (slug: string): Promise<PlayerForSlu
 });
 
 // The players behind an ambiguous slug (the "Which Mike James?" page), from the same
-// cached per-player profiles as the player page.
+// cached players as the player page.
 export async function getPlayersForSlugEntries(
   entries: readonly PlayerSlugIndex[number][],
 ): Promise<Player[]> {
@@ -153,14 +132,42 @@ export async function getPlayersForSlugEntries(
   }
 
   try {
-    const players = await Promise.all(
-      entries.map((entry) => getCachedPlayerProfile(entry.id, entry.nbaId)),
-    );
+    const playersById = await getPlayersById();
 
-    return players.filter((player): player is Player => Boolean(player));
+    return entries
+      .map((entry) => playersById.get(entry.id))
+      .filter((player): player is Player => Boolean(player));
   } catch (error) {
     console.error("Failed to load players for an ambiguous slug", error);
 
     return fromLocalPlayers();
   }
+}
+
+async function getRoutingSlugIndex(): Promise<PlayerSlugIndex> {
+  return process.env.NEXT_PUBLIC_USE_SUPABASE_PLAYERS === "true"
+    ? getCachedPlayerSlugIndex()
+    : toSlugIndex(localPlayers);
+}
+
+// Every /players/{slug} page, prerendered at build (anything else is a 404): each
+// player's canonical slug, plus each name shared by several players (the "Which Mike
+// James?" page). Throws if the players can't be loaded, which fails the build instead
+// of deploying a site without player pages.
+export async function getPlayerPageSlugs(): Promise<string[]> {
+  const slugIndex = await getRoutingSlugIndex();
+  const duplicateSlugs = getDuplicatePlayerSlugs(slugIndex);
+
+  return [
+    ...new Set([
+      ...slugIndex.map((player) => getCanonicalPlayerSlug(player, duplicateSlugs)),
+      ...duplicateSlugs,
+    ]),
+  ];
+}
+
+// [name, nbaId] for every player: what proxy.ts needs to send a wrong-case or old URL
+// to its canonical slug (see app/data/player-slug-index.json/route.ts).
+export async function getPlayerSlugRoutingIndex(): Promise<[string, number | null][]> {
+  return (await getRoutingSlugIndex()).map((player) => [player.name, player.nbaId]);
 }

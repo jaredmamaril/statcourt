@@ -94,6 +94,7 @@ export function PlayerCardFront({
       <div className="absolute inset-0 -top-10.5 z-20 flex items-center justify-center lg:-top-18">
         <PlayerImage
           src={getPlayerHeadshot(player)}
+          desktopSrc={getPlayerHeadshot(player, "large")}
           alt={player.name}
           width={520}
           height={380}

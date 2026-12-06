@@ -59,7 +59,7 @@ describe("share-image route", () => {
       expect(mocks.render).toHaveBeenLastCalledWith(
         "lamelo-ball",
         mode,
-        expect.objectContaining({ "Cache-Control": expect.stringContaining("s-maxage=3600") }),
+        expect.objectContaining({ "Cache-Control": expect.stringContaining("s-maxage=86400") }),
       );
     }
   });

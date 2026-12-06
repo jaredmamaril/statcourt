@@ -30,7 +30,7 @@ from career_totals import (
     league_three_rates,
     player_career_columns,
 )
-from pipeline_common import get_public_supabase_client, get_service_supabase_client
+from pipeline_common import get_public_supabase_client, get_service_supabase_client, trigger_vercel_deploy
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
@@ -54,6 +54,11 @@ def parse_args(argv=None):
         default=None,
         metavar="PATH",
         help="dry-run file (default: backups/profile-dry-run-<UTC time>.json)",
+    )
+    parser.add_argument(
+        "--no-deploy",
+        action="store_true",
+        help="don't trigger the Vercel deploy hook after writing (the last step of the weekly import does by default)",
     )
 
     return parser.parse_args(argv)
@@ -237,6 +242,11 @@ def calculate_profiles(args):
             print(f"-- Updated players career columns {index}/{len(player_updates)}", flush=True)
 
     print(f"-- Done in {time.monotonic() - started:.0f}s.")
+
+    # Last step of the weekly import: player pages are prerendered at build, so publish
+    # the new data with a deploy (VERCEL_DEPLOY_HOOK_URL).
+    if not args.no_deploy:
+        trigger_vercel_deploy()
 
 
 if __name__ == "__main__":

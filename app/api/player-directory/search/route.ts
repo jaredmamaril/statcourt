@@ -7,6 +7,12 @@ import {
 } from "@/app/lib/rate-limit";
 import { cleanText } from "@/app/lib/input-validation";
 
+// Public, read-only data (no cookies or user data), so the CDN can answer repeat
+// searches without running this function. Errors are never cached.
+const SEARCH_CACHE_HEADERS = {
+  "Cache-Control": "public, s-maxage=86400, stale-while-revalidate=86400",
+};
+
 function escapeIlikePattern(value: string) {
   return value.replace(/[\\%_]/g, "\\$&");
 }
@@ -27,9 +33,12 @@ export async function GET(request: Request) {
   const query = cleanText(searchParams.get("q"), 80);
 
   if (!query || query.length < 2) {
-    return NextResponse.json({
-      players: [],
-    });
+    return NextResponse.json(
+      {
+        players: [],
+      },
+      { headers: SEARCH_CACHE_HEADERS },
+    );
   }
 
   const { data, error } = await supabase
@@ -49,7 +58,10 @@ export async function GET(request: Request) {
     );
   }
 
-  return NextResponse.json({
-    players: data,
-  });
+  return NextResponse.json(
+    {
+      players: data,
+    },
+    { headers: SEARCH_CACHE_HEADERS },
+  );
 }

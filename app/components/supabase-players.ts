@@ -283,46 +283,28 @@ export async function getPlayersFromSupabaseWithFallback(): Promise<Player[]> {
   }
 }
 
-export async function getPlayersFromSupabasePageWithFallback(
+// One page of players. Throws when the database can't be read, so callers can keep
+// the built-in fallback players out of their caches (see player-data-source.ts).
+export async function getPlayersFromSupabasePage(
   page: number,
   limit: number,
 ): Promise<{ players: Player[]; hasMore: boolean }> {
-  try {
-    const { rows, hasMore } = await getSupabasePlayersPage(page, limit);
-    const [profileMap, rosterMap] = await Promise.all([
-      getSupabasePlayerProfiles(rows),
-      getSupabaseRosterStatuses(rows),
-    ]);
-    const mappedPlayers = rows.map((row) =>
+  const { rows, hasMore } = await getSupabasePlayersPage(page, limit);
+  const [profileMap, rosterMap] = await Promise.all([
+    getSupabasePlayerProfiles(rows),
+    getSupabaseRosterStatuses(rows),
+  ]);
+
+  return {
+    players: rows.map((row) =>
       mapSupabasePlayerToPlayer(
         row,
         profileMap.get(row.id),
         row.nba_id != null ? rosterMap.get(row.nba_id) : undefined,
       ),
-    );
-
-    if (mappedPlayers.length > 0 || page > 1) {
-      return {
-        players: mappedPlayers,
-        hasMore,
-      };
-    }
-
-    return {
-      players: fallbackPlayers,
-      hasMore: false,
-    };
-  } catch {
-    return page === 1
-      ? {
-          players: fallbackPlayers,
-          hasMore: false,
-        }
-      : {
-          players: [],
-          hasMore: false,
-        };
-  }
+    ),
+    hasMore,
+  };
 }
 
 export async function getPlayersByNamesFromSupabaseWithFallback(
@@ -491,32 +473,6 @@ async function getSupabasePlayerProfiles(players: SupabasePlayerRow[]) {
 // player_season_stats ("TOT" rows are traded players' totals across teams, which can
 // exceed any one team's games). A stint can't be longer than its team's schedule, so
 // this never overstates; it matches whenever someone on that team has played every game.
-export async function getMaxTeamGamesFromSupabase(seasonLabel: string) {
-  if (process.env.NEXT_PUBLIC_USE_SUPABASE_PLAYERS !== "true") {
-    return null;
-  }
-
-  try {
-    const { data, error } = await supabase
-      .from("player_season_stats")
-      .select("games")
-      .eq("season", seasonLabel)
-      .neq("team", "TOT")
-      .order("games", { ascending: false })
-      .limit(1);
-
-    if (error) {
-      throw new Error(error.message);
-    }
-
-    const games = (data?.[0] as { games: number | null } | undefined)?.games;
-
-    return typeof games === "number" && games > 0 ? games : null;
-  } catch {
-    return null;
-  }
-}
-
 type SupabaseSeasonStatRow = {
   id: number;
   player_id: number;
