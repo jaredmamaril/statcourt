@@ -106,7 +106,7 @@ async function getBasePlayers() {
 }
 
 // Every player's two-season peak (app/lib/player-peak.ts), computed once from all
-// season rows and cached for a day. Player pages, rankings, share cards and OG
+// season rows and cached for the deployment. Player pages, rankings, share cards and OG
 // images all read this one result. Stored as [players.id, peak] pairs.
 const getCachedTwoSeasonPeaks = shareInFlight(
   unstable_cache(
@@ -117,7 +117,7 @@ const getCachedTwoSeasonPeaks = shareInFlight(
         getCachedLeagueThreeRates(),
       ]);
 
-      // Don't store an empty map for a day because the database was unreachable.
+      // Don't store an empty map because the database was unreachable.
       if (base.isFallback) throw new Error("Could not load players for the peak map.");
 
       const context = createPeakContext(

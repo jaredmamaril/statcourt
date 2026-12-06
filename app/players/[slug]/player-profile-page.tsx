@@ -26,8 +26,9 @@ export async function renderPlayerProfilePage(slug: string, linkMode: StatMode |
   const { player, match, slugIndex, loadError } = await getPlayerForSlug(slug);
 
   // With the database down only the fallback players exist. Fail instead of caching
-  // that for a day: a failed regeneration keeps serving the last good page, and a 5xx
-  // is retried by search engines where a 404 would be dropped.
+  // that until the next deploy: the build fails (a prerendered page) or the visitor
+  // gets a 5xx that isn't cached (a mode page's first render). Search engines retry a
+  // 5xx, where a 404 would be dropped.
   if (loadError) throw new Error(loadError);
 
   if (match.status === "not-found" || (match.status === "found" && !player)) {

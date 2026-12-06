@@ -390,6 +390,17 @@ describe("prerendered player pages", () => {
     ]);
   });
 
+  it("never regenerates player pages or mode pages (the weekly import redeploys)", async () => {
+    const playerPage = await import("./page");
+    const modePage = await import("./mode/[mode]/page");
+    const { publicPlayerCacheOptions } = await import("../../lib/public-player-cache");
+
+    expect(playerPage.revalidate).toBe(false);
+    expect(modePage.revalidate).toBe(false);
+    // A numeric revalidate on the data caches would make the pages regenerate anyway.
+    expect(publicPlayerCacheOptions.revalidate).toBe(false);
+  });
+
   it("writes the slug index the proxy redirects with", async () => {
     const { GET } = await import("../../data/player-slug-index.json/route");
 

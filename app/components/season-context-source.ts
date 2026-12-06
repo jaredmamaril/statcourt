@@ -13,7 +13,7 @@ import {
 import { publicPlayerCacheKey, publicPlayerCacheOptions } from "../lib/public-player-cache";
 
 // Small season-wide lookups shared by player pages and the all-players data, each its
-// own cache entry (refreshed daily), so a player page never waits on a cache that
+// own cache entry (kept for the deployment), so a player page never waits on a cache that
 // loads every player or season row.
 
 const cacheOptions = publicPlayerCacheOptions;

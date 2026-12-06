@@ -10,12 +10,13 @@ type PlayerProfilePageProps = {
 // Every player page is prerendered at build, and any other slug is the static 404: no
 // render and no ISR write, so random URLs can't use up the ISR write allowance.
 // Wrong-case and old URLs never reach this page: proxy.ts redirects them to the
-// canonical slug first. Prerendered pages still regenerate in the background at most
-// once a day (must be a literal; keep it equal to PUBLIC_PLAYER_DATA_REVALIDATE_SECONDS
-// in app/lib/public-player-cache.ts), which writes only if the page changed. The weekly
-// import redeploys, so new players and data arrive with each run.
-// Shared ?mode= links are served by mode/[mode]/page.tsx (see next.config.ts).
-export const revalidate = 86400;
+// canonical slug first.
+// Never regenerated (no ISR renders, no CPU): the data changes only with the weekly
+// import, which redeploys, so new players and data arrive with each run. The data
+// caches behind these pages don't expire either (app/lib/public-player-cache.ts); a
+// time-based revalidate there would bring regeneration back.
+// Shared ?mode= links are served by mode/[mode]/page.tsx (see proxy.ts).
+export const revalidate = false;
 export const dynamicParams = false;
 
 export async function generateStaticParams(): Promise<{ slug: string }[]> {
